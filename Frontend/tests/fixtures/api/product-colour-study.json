@@ -1,0 +1,137 @@
+{
+  "data": {
+    "id": "01a1d951-08dc-7071-af92-06f0c3efffbb",
+    "slug": "synthetic-colour-study",
+    "name": "Synthetic Colour Study (test fixture)",
+    "description": "Synthetic test fixture. Not real merchandise.",
+    "productType": "standard",
+    "category": {
+      "slug": "synthetic-rugs",
+      "name": "Synthetic Rugs (test fixture)"
+    },
+    "collections": [
+      {
+        "slug": "synthetic-monsoon-edit",
+        "name": "Synthetic Monsoon Edit (test fixture)"
+      },
+      {
+        "slug": "synthetic-studio-neutrals",
+        "name": "Synthetic Studio Neutrals (test fixture)"
+      }
+    ],
+    "specifications": {
+      "construction": "hand_tufted",
+      "pileHeightMm": 12,
+      "thicknessMm": 18,
+      "materials": [
+        {
+          "slug": "wool",
+          "name": "Wool",
+          "percentage": 80
+        },
+        {
+          "slug": "silk",
+          "name": "Silk",
+          "percentage": 20
+        }
+      ]
+    },
+    "price": {
+      "currency": "INR",
+      "fromPaise": 9600000,
+      "toPaise": 9600000
+    },
+    "availability": "in_stock",
+    "variants": [
+      {
+        "id": "01a1d951-08dd-7f9f-8777-591d374cf50a",
+        "sku": "SYN-STUDY-MOSS-160X230",
+        "color": {
+          "name": "Moss",
+          "family": "green",
+          "hex": null
+        },
+        "shape": "rectangle",
+        "widthMm": 1600,
+        "lengthMm": 2300,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 9600000
+        },
+        "availability": "in_stock"
+      },
+      {
+        "id": "01a1d951-08dd-7fb0-afbd-66bd4829ee25",
+        "sku": "SYN-STUDY-CLAY-160X230",
+        "color": {
+          "name": "Clay",
+          "family": "brown",
+          "hex": null
+        },
+        "shape": "rectangle",
+        "widthMm": 1600,
+        "lengthMm": 2300,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 9600000
+        },
+        "availability": "in_stock"
+      },
+      {
+        "id": "01a1d951-08dd-7fc0-9fc2-920418ac3db3",
+        "sku": "SYN-STUDY-SLATE-160X230",
+        "color": {
+          "name": "Slate",
+          "family": "grey",
+          "hex": null
+        },
+        "shape": "rectangle",
+        "widthMm": 1600,
+        "lengthMm": 2300,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 9600000
+        },
+        "availability": "in_stock"
+      }
+    ],
+    "media": [
+      {
+        "id": "01a1d951-08e1-7d8c-8bb8-a2c9eebc96d0",
+        "type": "image",
+        "variantId": null,
+        "assetKey": "synthetic/synthetic-colour-study/front.jpg",
+        "alt": "Synthetic placeholder: colour study, front view",
+        "widthPx": 2400,
+        "heightPx": 3000
+      },
+      {
+        "id": "01a1d951-08e1-7daf-8cd1-be6e3cd5266b",
+        "type": "image",
+        "variantId": "01a1d951-08dd-7f9f-8777-591d374cf50a",
+        "assetKey": "synthetic/synthetic-colour-study/moss.jpg",
+        "alt": "Synthetic placeholder: colour study in Moss",
+        "widthPx": 2400,
+        "heightPx": 3000
+      },
+      {
+        "id": "01a1d951-08e1-7dd3-8894-82d38c578b19",
+        "type": "video",
+        "variantId": null,
+        "assetKey": "synthetic/synthetic-colour-study/texture.mp4",
+        "alt": "Synthetic placeholder: colour study, texture in motion",
+        "widthPx": null,
+        "heightPx": null
+      },
+      {
+        "id": "01a1d951-08e1-7de1-823e-2c79e64b97e3",
+        "type": "image",
+        "variantId": null,
+        "assetKey": "synthetic/synthetic-colour-study/detail.jpg",
+        "alt": "Synthetic placeholder: colour study, pile detail",
+        "widthPx": 2400,
+        "heightPx": 3000
+      }
+    ]
+  }
+}

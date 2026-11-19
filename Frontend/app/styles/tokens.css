@@ -1,0 +1,154 @@
+/*
+ * Design tokens — "Spatial Cinema" (interior architecture studio, Phase 08).
+ *
+ * The single source of truth for colour, type, spacing, layout, borders and
+ * motion. Tailwind's default palette, font, radius and shadow scales are
+ * cleared so components can only use these values. Usage rules and measured
+ * contrast are in Frontend/DESIGN.md.
+ *
+ * Colour roles (WCAG 2.2 contrast in brackets):
+ *   Light surfaces — ivory (page), gallery (raised), stone (quiet fills, image beds).
+ *     Text on light: graphite [14.2:1], olive [5.6], mist [5.7], alert [6.7].
+ *   Dark surfaces — graphite, graphite-soft.
+ *     Text on dark: ivory [14.2], dim [7.0], bronze [5.3].
+ *   Bronze and line are decorative on light surfaces (2.7:1 and 1.3:1).
+ */
+@theme {
+  /* Colour -------------------------------------------------------------- */
+  --color-*: initial;
+
+  /* Light surfaces: most of every page */
+  --color-ivory: #f3f0ea; /* Architectural Ivory: page background */
+  --color-gallery: #fbfaf7; /* Gallery White: raised surfaces, panels, form fields */
+  --color-stone: #d6d0c6; /* Natural Stone: image beds, quiet fills, the enquiry band */
+
+  /* Dark surfaces and text */
+  --color-graphite: #20211f; /* Graphite: text, dark sections, primary actions */
+  --color-graphite-soft: #2a2b28; /* raised surfaces on dark */
+  --color-mist: #5f5e58; /* secondary text on light */
+  --color-dim: #aeaaa1; /* secondary text on dark only */
+
+  /* Accents: used sparingly */
+  --color-olive: #596158; /* Smoked Olive: focus, hover, current page, selected states */
+  --color-bronze: #a3917b; /* Muted Bronze: hairlines and ornament on light; text only on dark */
+  --color-alert: #8b3a2f; /* errors and problems only */
+
+  /* Lines */
+  --color-line: #d9d4cb; /* hairlines on light (decorative) */
+  --color-line-dark: rgb(243 240 234 / 0.16); /* hairlines on dark */
+
+  /*
+   * Legacy names used by the shop and account components (Phases 04–07).
+   * They resolve to the new palette so the secondary commerce pages share the
+   * studio's identity without rewriting them. New code uses the names above.
+   */
+  --color-porcelain: var(--color-ivory);
+  --color-paper: var(--color-gallery);
+  --color-sand: var(--color-stone);
+  --color-espresso: var(--color-graphite);
+  --color-charcoal: var(--color-graphite-soft);
+  --color-muted: var(--color-mist);
+  --color-oxblood: var(--color-olive);
+  --color-brass: var(--color-bronze);
+  --color-taupe: var(--color-dim);
+  --color-sage: var(--color-olive);
+
+  /* Typography ---------------------------------------------------------- */
+  --font-*: initial;
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+
+  --text-*: initial;
+  /* Interface scale (shared with the shop) */
+  --text-label: 0.75rem; /* 12px: meta lines, chips, credits */
+  --text-label--line-height: 1.45;
+  --text-label--letter-spacing: 0.02em;
+  --text-small: 0.875rem; /* 14px */
+  --text-small--line-height: 1.55;
+  --text-body: 1rem;
+  --text-body--line-height: 1.65;
+  --text-card: 1.0625rem; /* 17px: product-card names */
+  --text-card--line-height: 1.3;
+  --text-lead: clamp(1.0625rem, 0.98rem + 0.35vw, 1.25rem); /* 17–20px */
+  --text-lead--line-height: 1.6;
+  --text-heading: clamp(1.125rem, 1rem + 0.4vw, 1.375rem); /* 18–22px */
+  --text-heading--line-height: 1.3;
+  --text-price: clamp(1.375rem, 1.25rem + 0.5vw, 1.625rem); /* 22–26px */
+  --text-price--line-height: 1.2;
+  --text-product: clamp(1.5rem, 1.2rem + 1vw, 2.125rem); /* 24–34px */
+  --text-product--line-height: 1.15;
+  --text-product--letter-spacing: -0.01em;
+  --text-title: clamp(1.5rem, 1.1rem + 1.6vw, 2.5rem); /* 24–40px: shop page headings */
+  --text-title--line-height: 1.12;
+  --text-title--letter-spacing: -0.015em;
+  --text-display: clamp(2.125rem, 1.4rem + 2.6vw, 3.75rem); /* 34–60px */
+  --text-display--line-height: 1.04;
+  --text-display--letter-spacing: -0.02em;
+
+  /* Editorial scale (studio pages): light serif, tight leading */
+  --text-meta: 0.75rem; /* 12px, uppercase, tracked: project metadata and section labels */
+  --text-meta--line-height: 1.4;
+  --text-meta--letter-spacing: 0.14em;
+  --text-h3: clamp(1.25rem, 1.08rem + 0.6vw, 1.625rem); /* 20–26px: card and list titles */
+  --text-h3--line-height: 1.2;
+  --text-h3--letter-spacing: -0.01em;
+  --text-statement: clamp(1.5rem, 1.05rem + 1.8vw, 2.625rem); /* 24–42px: editorial statements */
+  --text-statement--line-height: 1.22;
+  --text-statement--letter-spacing: -0.015em;
+  --text-h2: clamp(2rem, 1.3rem + 2.6vw, 3.75rem); /* 32–60px: section headings */
+  --text-h2--line-height: 1.04;
+  --text-h2--letter-spacing: -0.025em;
+  --text-h1: clamp(2.625rem, 1.6rem + 4.2vw, 6rem); /* 42–96px: page titles */
+  --text-h1--line-height: 0.98;
+  --text-h1--letter-spacing: -0.03em;
+  --text-hero: clamp(2.875rem, 1.5rem + 5.6vw, 7.5rem); /* 46–120px: the homepage headline */
+  --text-hero--line-height: 0.94;
+  --text-hero--letter-spacing: -0.035em;
+
+  --font-weight-*: initial;
+  --font-weight-light: 300;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+
+  --tracking-*: initial;
+  --tracking-wordmark: 0.24em;
+  --tracking-meta: 0.14em;
+  --tracking-tight: -0.02em;
+
+  /* Spacing and layout -------------------------------------------------- */
+  /* --spacing (0.25rem steps) is Tailwind's default and is kept. */
+  --spacing-gutter: clamp(1rem, 0.4rem + 3vw, 4rem); /* 16px mobile → ~50px laptop → 64px wide */
+  --spacing-section: clamp(3rem, 1.5rem + 5vw, 7.5rem); /* 48 → 120px: shop sections */
+  --spacing-chapter: clamp(5rem, 2.6rem + 8vw, 11rem); /* 80 → 176px: studio sections */
+  --spacing-header: 4rem; /* header: 56px on phones, 64px from md */
+  --spacing-target: 2.75rem; /* minimum interactive target (44px) */
+
+  /* Proportions */
+  --aspect-product: 4 / 5; /* every shop photograph */
+  --aspect-portrait: 4 / 5;
+  --aspect-landscape: 3 / 2;
+  --aspect-cinema: 21 / 9;
+  --aspect-tall: 3 / 4;
+
+  --container-*: initial;
+  --container-shell: 90rem; /* 1440px: shop content width */
+  --container-wide: 110rem; /* 1760px: studio galleries */
+  --container-prose: 36rem; /* reading measure */
+  --container-wide-prose: 44rem;
+  --container-statement: 58rem;
+
+  /* Borders, radii, shadows --------------------------------------------- */
+  --radius-*: initial;
+  --radius-xs: 0.125rem;
+
+  --shadow-*: initial;
+
+  /* Motion -------------------------------------------------------------- */
+  --ease-*: initial;
+  --ease-quiet: cubic-bezier(0.2, 0, 0, 1);
+  --ease-gallery: cubic-bezier(0.25, 0.1, 0.1, 1);
+  /* Long, decelerating curve for editorial reveals: arrives softly. */
+  --ease-cinema: cubic-bezier(0.16, 1, 0.3, 1);
+  --default-transition-duration: 220ms;
+  --default-transition-timing-function: var(--ease-quiet);
+}

@@ -1,0 +1,366 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Layout shell: centred, capped at the content width, with responsive gutters. */
+@utility shell {
+  margin-inline: auto;
+  width: 100%;
+  max-width: calc(var(--container-shell) + 2 * var(--spacing-gutter));
+  padding-inline: var(--spacing-gutter);
+}
+
+/* The studio's wider frame for galleries and editorial grids. */
+@utility shell-wide {
+  margin-inline: auto;
+  width: 100%;
+  max-width: calc(var(--container-wide) + 2 * var(--spacing-gutter));
+  padding-inline: var(--spacing-gutter);
+}
+
+/*
+ * Dark surface. Sets the background, the text colour and the focus ring
+ * together, so every control inside stays visible: ivory rings on dark,
+ * olive rings on light.
+ */
+@utility surface-dark {
+  background-color: var(--color-graphite);
+  color: var(--color-ivory);
+  --focus-ring: var(--color-ivory);
+}
+
+/* Small tracked capitals for metadata and section labels. Never for running text. */
+@utility meta {
+  font-family: var(--font-sans);
+  font-size: var(--text-meta);
+  line-height: var(--text-meta--line-height);
+  letter-spacing: var(--text-meta--letter-spacing);
+  font-weight: var(--font-weight-medium);
+  text-transform: uppercase;
+}
+
+/* A link whose underline draws in from the left on hover or keyboard focus. */
+@utility link-draw {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  background-size: 0% 1px;
+  transition: background-size 420ms var(--ease-cinema);
+
+  &:hover,
+  &:focus-visible {
+    background-size: 100% 1px;
+  }
+}
+
+/* A text action with a resting hairline that retracts and redraws on hover. */
+@utility link-line {
+  background-image:
+    linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor);
+  background-position:
+    100% 100%,
+    0 100%;
+  background-repeat: no-repeat;
+  background-size:
+    100% 1px,
+    0% 1px;
+  padding-bottom: 0.3em;
+  transition: background-size 640ms var(--ease-cinema);
+
+  &:hover,
+  &:focus-visible {
+    background-size:
+      0% 1px,
+      100% 1px;
+  }
+}
+
+/* Variant changes: the new price and availability settle into place. */
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+}
+
+@utility animate-settle {
+  animation: settle 320ms var(--ease-quiet);
+}
+
+/*
+ * Hero entrance. CSS only: it runs as soon as the stylesheet applies, needs no
+ * JavaScript and never delays the photograph (which is visible from the first
+ * frame; only its aperture widens).
+ */
+@keyframes aperture {
+  from {
+    clip-path: inset(7% 6% 7% 6%);
+  }
+}
+
+@keyframes settle-image {
+  from {
+    transform: scale(1.1);
+  }
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(108%);
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+
+@utility animate-aperture {
+  animation: aperture 1600ms var(--ease-cinema) both;
+}
+
+@utility animate-settle-image {
+  animation: settle-image 2400ms var(--ease-cinema) both;
+}
+
+/* One line of a headline: the text rises inside its own mask. */
+@utility animate-rise {
+  animation: rise 1100ms var(--ease-cinema) both;
+  animation-delay: calc(var(--line, 0) * 110ms + 300ms);
+}
+
+@utility animate-fade-up {
+  animation: fade-up 900ms var(--ease-cinema) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+/* Photographs in links: a slow, slight approach on hover, never on touch alone. */
+@utility media-zoom {
+  transition: transform 1400ms var(--ease-cinema);
+
+  @media (hover: hover) {
+    :where(.group):hover &,
+    :where(.group):focus-visible & {
+      transform: scale(1.035);
+    }
+  }
+}
+
+/*
+ * The disciplines list on the homepage: a preview panel shows the photograph
+ * of the row being hovered or focused and, otherwise, the one marked
+ * `data-resting` (the first not already shown elsewhere on the page). CSS only
+ * (:has), on devices with a pointer; touch screens show the list alone.
+ */
+@layer components {
+  .discipline-preview > * {
+    opacity: 0;
+    transform: scale(1.04);
+    transition:
+      opacity 800ms var(--ease-cinema),
+      transform 1400ms var(--ease-cinema);
+  }
+
+  .disciplines:not(:has(.discipline:is(:hover, :focus-within)))
+    .discipline-preview
+    > [data-resting],
+  .disciplines:has(.discipline:nth-child(1):is(:hover, :focus-within))
+    .discipline-preview
+    > :nth-child(1),
+  .disciplines:has(.discipline:nth-child(2):is(:hover, :focus-within))
+    .discipline-preview
+    > :nth-child(2),
+  .disciplines:has(.discipline:nth-child(3):is(:hover, :focus-within))
+    .discipline-preview
+    > :nth-child(3),
+  .disciplines:has(.discipline:nth-child(4):is(:hover, :focus-within))
+    .discipline-preview
+    > :nth-child(4),
+  .disciplines:has(.discipline:nth-child(5):is(:hover, :focus-within))
+    .discipline-preview
+    > :nth-child(5),
+  .disciplines:has(.discipline:nth-child(6):is(:hover, :focus-within))
+    .discipline-preview
+    > :nth-child(6) {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@layer base {
+  html {
+    background-color: var(--color-ivory);
+    color: var(--color-graphite);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    line-height: var(--text-body--line-height);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-kerning: normal;
+    /* The header's height: 56px on phones, 64px from 768px (see SiteHeader). */
+    --header-height: 3.5rem;
+    /* Keep in-page anchors clear of the sticky header. */
+    scroll-padding-top: calc(var(--spacing-header) + 1rem);
+    /* Keep the scrollbar's space when the bag drawer or zoom stops the page scrolling: nothing shifts. */
+    scrollbar-gutter: stable;
+  }
+
+  @media (min-width: 48rem) {
+    html {
+      --header-height: 4rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-ivory);
+  }
+
+  ::selection {
+    background-color: var(--color-olive);
+    color: var(--color-ivory);
+  }
+
+  /* The page behind an open modal view (the image zoom, the bag drawer) does not scroll. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  /* One focus treatment for every interactive element; surfaces set the colour. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring, var(--color-olive));
+    outline-offset: 3px;
+    border-radius: var(--radius-xs);
+  }
+
+  /* Page transitions (View Transitions API, where supported): a short crossfade; shared images morph. */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 360ms;
+    animation-timing-function: var(--ease-quiet);
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: 700ms;
+    animation-timing-function: var(--ease-cinema);
+  }
+
+  /* Honour the user's motion preference everywhere, including future components. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    ::view-transition-group(*),
+    ::view-transition-old(*),
+    ::view-transition-new(*) {
+      animation: none !important;
+    }
+  }
+}
+
+/*
+ * State rules that must win over utility classes: unlayered CSS outranks every
+ * cascade layer (Tailwind's utilities included), whatever the specificity.
+ */
+
+/*
+ * Header over the homepage photograph. The page sets data-hero on <body>;
+ * the header carries data-scrolled once the photograph has scrolled away.
+ * Only with JavaScript (html.js, set before first paint): without it the
+ * header stays solid above the photograph, so it is always readable.
+ */
+html.js body[data-hero] #main {
+  margin-top: calc(-1 * var(--header-height, 3.5rem));
+}
+
+html.js body[data-hero] .site-header:not([data-scrolled]) {
+  background-color: transparent;
+  /* A soft shade of the scrim's own graphite keeps the links legible over a bright photograph. */
+  background-image: linear-gradient(
+    to bottom,
+    rgb(18 19 17 / 0.62),
+    rgb(18 19 17 / 0.34) 70%,
+    rgb(18 19 17 / 0)
+  );
+  /* Painted once over the whole header, border included: no repeat of its dark top edge. */
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  border-color: transparent;
+  color: var(--color-ivory);
+  text-shadow: 0 1px 12px rgb(18 19 17 / 0.45);
+  --focus-ring: var(--color-ivory);
+}
+
+/*
+ * Scroll reveals. Content is hidden only once the page has taken charge of
+ * revealing it (html.reveal-ready, set after hydration, and never under
+ * reduced motion), and only below the first screen: nothing is ever hidden
+ * that a visitor without JavaScript would need. Hiding is instant
+ * (html.reveal-instant, for one frame); only the reveal is animated.
+ */
+[data-reveal] {
+  transition:
+    opacity 1000ms var(--ease-cinema),
+    transform 1200ms var(--ease-cinema),
+    clip-path 1400ms var(--ease-cinema);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+html.reveal-ready [data-reveal]:not(.is-revealed) {
+  opacity: 0;
+  transform: translateY(2rem);
+}
+
+/* Photographs open from their lower edge, and settle from a slight enlargement. */
+html.reveal-ready [data-reveal="image"]:not(.is-revealed) {
+  opacity: 1;
+  transform: none;
+  clip-path: inset(0 0 14% 0);
+}
+
+[data-reveal="image"] img {
+  transition: transform 1800ms var(--ease-cinema);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+html.reveal-ready [data-reveal="image"]:not(.is-revealed) img {
+  transform: scale(1.08);
+}
+
+html.reveal-instant [data-reveal],
+html.reveal-instant [data-reveal] img {
+  transition: none !important;
+}
+
+/* A printed page shows everything, revealed or not. */
+@media print {
+  [data-reveal],
+  [data-reveal] img {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal],
+  [data-reveal] img {
+    transition-duration: 0.01ms !important;
+  }
+}

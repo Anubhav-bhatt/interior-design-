@@ -1,0 +1,76 @@
+{
+  "data": {
+    "id": "01a1d951-08dc-70be-a309-ec1cf0e2ae4e",
+    "slug": "synthetic-one-of-a-kind",
+    "name": "Synthetic One of a Kind (test fixture)",
+    "description": "Synthetic test fixture. Not real merchandise.",
+    "productType": "one_of_a_kind",
+    "category": {
+      "slug": "synthetic-rugs",
+      "name": "Synthetic Rugs (test fixture)"
+    },
+    "collections": [
+      {
+        "slug": "synthetic-studio-neutrals",
+        "name": "Synthetic Studio Neutrals (test fixture)"
+      }
+    ],
+    "specifications": {
+      "construction": "hand_knotted",
+      "pileHeightMm": 8,
+      "thicknessMm": 12,
+      "materials": [
+        {
+          "slug": "wool",
+          "name": "Wool",
+          "percentage": null
+        }
+      ]
+    },
+    "price": {
+      "currency": "INR",
+      "fromPaise": 42500000,
+      "toPaise": 42500000
+    },
+    "availability": "in_stock",
+    "variants": [
+      {
+        "id": "01a1d951-08dd-7fdf-9a39-43de555ccfd1",
+        "sku": "SYN-OOAK-0001",
+        "color": {
+          "name": "Madder Field",
+          "family": "red",
+          "hex": null
+        },
+        "shape": "rectangle",
+        "widthMm": 2470,
+        "lengthMm": 3390,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 42500000
+        },
+        "availability": "in_stock"
+      }
+    ],
+    "media": [
+      {
+        "id": "01a1d951-08e1-7def-805b-7aa2f850aefe",
+        "type": "image",
+        "variantId": null,
+        "assetKey": "synthetic/synthetic-one-of-a-kind/front.jpg",
+        "alt": "Synthetic placeholder: one of a kind, front view",
+        "widthPx": 2400,
+        "heightPx": 3000
+      },
+      {
+        "id": "01a1d951-08e1-7dfb-abaa-c6ba77aff567",
+        "type": "image",
+        "variantId": null,
+        "assetKey": "synthetic/synthetic-one-of-a-kind/detail.jpg",
+        "alt": "Synthetic placeholder: one of a kind, knot detail",
+        "widthPx": 2400,
+        "heightPx": 3000
+      }
+    ]
+  }
+}

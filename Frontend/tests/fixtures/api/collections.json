@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "01a1d951-08da-72c2-a622-2aa7e70526d1",
+      "slug": "synthetic-monsoon-edit",
+      "name": "Synthetic Monsoon Edit (test fixture)",
+      "description": "Synthetic test fixture. Not real merchandise."
+    },
+    {
+      "id": "01a1d951-08da-7d59-9d34-649697c976fb",
+      "slug": "synthetic-studio-neutrals",
+      "name": "Synthetic Studio Neutrals (test fixture)",
+      "description": "Synthetic test fixture. Not real merchandise."
+    }
+  ],
+  "page": {
+    "limit": 24,
+    "hasMore": false,
+    "nextCursor": null
+  }
+}

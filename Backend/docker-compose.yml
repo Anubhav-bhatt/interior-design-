@@ -1,0 +1,30 @@
+# Local development database only. Not a production configuration.
+#
+# Start:  npm run db:up     (from the repository root)
+# Stop:   npm run db:down   (data is kept in the named volume)
+#
+# Compose reads POSTGRES_PASSWORD and POSTGRES_HOST_PORT from Backend/.env.
+name: carpet-commerce
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: carpet_commerce_dev
+      POSTGRES_USER: carpet_commerce
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in Backend/.env (see .env.example)}
+    ports:
+      # Bound to loopback only. Host port 5433 avoids clashing with a locally installed PostgreSQL on 5432.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>.
+      - carpet_commerce_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready --username carpet_commerce --dbname carpet_commerce_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  carpet_commerce_pgdata:

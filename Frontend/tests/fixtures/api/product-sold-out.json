@@ -1,0 +1,82 @@
+{
+  "data": {
+    "id": "01a1d951-08dc-70ed-b955-aaddb43f8790",
+    "slug": "synthetic-sold-out",
+    "name": "Synthetic Sold Out (test fixture)",
+    "description": "Synthetic test fixture. Not real merchandise.",
+    "productType": "standard",
+    "category": null,
+    "collections": [
+      {
+        "slug": "synthetic-monsoon-edit",
+        "name": "Synthetic Monsoon Edit (test fixture)"
+      }
+    ],
+    "specifications": {
+      "construction": null,
+      "pileHeightMm": null,
+      "thicknessMm": null,
+      "materials": []
+    },
+    "price": {
+      "currency": "INR",
+      "fromPaise": 6400000,
+      "toPaise": 11200000
+    },
+    "availability": "out_of_stock",
+    "variants": [
+      {
+        "id": "01a1d951-08de-75b6-ac81-2cea87f32eaf",
+        "sku": "SYN-SOLD-ASH-160X230",
+        "color": {
+          "name": "Ash",
+          "family": "grey",
+          "hex": null
+        },
+        "shape": "rectangle",
+        "widthMm": 1600,
+        "lengthMm": 2300,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 6400000
+        },
+        "availability": "out_of_stock"
+      },
+      {
+        "id": "01a1d951-08de-75c6-aa29-cb8900f557fa",
+        "sku": "SYN-SOLD-ASH-200R",
+        "color": {
+          "name": "Ash",
+          "family": "grey",
+          "hex": null
+        },
+        "shape": "round",
+        "widthMm": 2000,
+        "lengthMm": 2000,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 7100000
+        },
+        "availability": "out_of_stock"
+      },
+      {
+        "id": "01a1d951-08de-75d6-9020-86e1fd014316",
+        "sku": "SYN-SOLD-ASH-240X340",
+        "color": {
+          "name": "Ash",
+          "family": "grey",
+          "hex": null
+        },
+        "shape": "rectangle",
+        "widthMm": 2400,
+        "lengthMm": 3400,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 11200000
+        },
+        "availability": "unavailable"
+      }
+    ],
+    "media": []
+  }
+}

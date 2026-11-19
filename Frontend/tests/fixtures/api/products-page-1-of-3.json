@@ -1,0 +1,49 @@
+{
+  "data": [
+    {
+      "id": "01a1d951-08dc-70ed-b955-aaddb43f8790",
+      "slug": "synthetic-sold-out",
+      "name": "Synthetic Sold Out (test fixture)",
+      "productType": "standard",
+      "construction": null,
+      "materials": [],
+      "primaryImage": null,
+      "price": {
+        "currency": "INR",
+        "fromPaise": 6400000,
+        "toPaise": 11200000
+      },
+      "variantCount": 3,
+      "colors": ["Ash"],
+      "availability": "out_of_stock"
+    },
+    {
+      "id": "01a1d951-08dc-70d8-bd09-b84871539e9b",
+      "slug": "synthetic-paused-runner",
+      "name": "Synthetic Paused Runner (test fixture)",
+      "productType": "standard",
+      "construction": "hand_loomed",
+      "materials": [
+        {
+          "slug": "jute",
+          "name": "Jute",
+          "percentage": 100
+        }
+      ],
+      "primaryImage": null,
+      "price": {
+        "currency": "INR",
+        "fromPaise": 3600000,
+        "toPaise": 3600000
+      },
+      "variantCount": 1,
+      "colors": ["Oat"],
+      "availability": "unavailable"
+    }
+  ],
+  "page": {
+    "limit": 2,
+    "hasMore": true,
+    "nextCursor": "eyJrIjoicCIsInQiOjE3NjgzNDg4MDAwMDAsImlkIjoiMDFhMWQ5NTEtMDhkYy03MGQ4LWJkMDktYjg0ODcxNTM5ZTliIn0"
+  }
+}

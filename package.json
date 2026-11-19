@@ -1,0 +1,42 @@
+{
+  "name": "carpet-commerce",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Premium carpet and rug e-commerce platform for India (modular monolith).",
+  "type": "module",
+  "engines": {
+    "node": ">=24.7.0",
+    "npm": ">=11.0.0"
+  },
+  "workspaces": [
+    "Frontend",
+    "Backend"
+  ],
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names frontend,backend --prefix-colors green,blue \"npm run dev --workspace Frontend\" \"npm run dev --workspace Backend\"",
+    "build": "npm run build --workspaces",
+    "start:frontend": "npm run start --workspace Frontend",
+    "start:backend": "npm run start --workspace Backend",
+    "typecheck": "npm run typecheck --workspaces",
+    "lint": "npm run typegen --workspace Frontend && eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces",
+    "db:up": "docker compose -f Backend/docker-compose.yml up --detach --wait",
+    "db:down": "docker compose -f Backend/docker-compose.yml down",
+    "db:logs": "docker compose -f Backend/docker-compose.yml logs --follow postgres",
+    "db:migrate": "npm run db:migrate --workspace Backend",
+    "db:migrate:status": "npm run db:migrate:status --workspace Backend",
+    "db:provision-runtime-role": "npm run db:provision-runtime-role --workspace Backend"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.72.2"
+  }
+}

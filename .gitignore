@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Build output
+Frontend/build/
+Frontend/.react-router/
+Backend/dist/
+*.tsbuildinfo
+
+# Environment files (never commit real values)
+.env
+.env.*
+!.env.example
+
+# Logs and test output
+*.log
+coverage/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Image pipeline: full-size originals, re-downloadable from media/manifest.json
+Frontend/media/originals/
+# Photographs dropped in for checking by `npm run media:import` (the checklist itself is kept)
+Frontend/media/import/*
+!Frontend/media/import/README.md
+
+# Local email outbox (development only; holds sign-in links)
+Backend/.mail-outbox/

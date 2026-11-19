@@ -1,0 +1,93 @@
+{
+  "data": {
+    "id": "01a1d951-08da-72c2-a622-2aa7e70526d1",
+    "slug": "synthetic-monsoon-edit",
+    "name": "Synthetic Monsoon Edit (test fixture)",
+    "description": "Synthetic test fixture. Not real merchandise.",
+    "products": [
+      {
+        "id": "01a1d951-08db-7a54-aec7-f5caa7f66b0d",
+        "slug": "synthetic-plain-weave",
+        "name": "Synthetic Plain Weave (test fixture)",
+        "productType": "standard",
+        "construction": "flat_weave",
+        "materials": [
+          {
+            "slug": "wool",
+            "name": "Wool",
+            "percentage": 100
+          }
+        ],
+        "primaryImage": {
+          "assetKey": "synthetic/synthetic-plain-weave/front.jpg",
+          "alt": "Synthetic placeholder: plain weave, front view",
+          "widthPx": 2400,
+          "heightPx": 3000
+        },
+        "price": {
+          "currency": "INR",
+          "fromPaise": 4800000,
+          "toPaise": 12500000
+        },
+        "variantCount": 3,
+        "colors": ["Chalk"],
+        "availability": "in_stock"
+      },
+      {
+        "id": "01a1d951-08dc-7071-af92-06f0c3efffbb",
+        "slug": "synthetic-colour-study",
+        "name": "Synthetic Colour Study (test fixture)",
+        "productType": "standard",
+        "construction": "hand_tufted",
+        "materials": [
+          {
+            "slug": "wool",
+            "name": "Wool",
+            "percentage": 80
+          },
+          {
+            "slug": "silk",
+            "name": "Silk",
+            "percentage": 20
+          }
+        ],
+        "primaryImage": {
+          "assetKey": "synthetic/synthetic-colour-study/front.jpg",
+          "alt": "Synthetic placeholder: colour study, front view",
+          "widthPx": 2400,
+          "heightPx": 3000
+        },
+        "price": {
+          "currency": "INR",
+          "fromPaise": 9600000,
+          "toPaise": 9600000
+        },
+        "variantCount": 3,
+        "colors": ["Clay", "Moss", "Slate"],
+        "availability": "in_stock"
+      },
+      {
+        "id": "01a1d951-08dc-70ed-b955-aaddb43f8790",
+        "slug": "synthetic-sold-out",
+        "name": "Synthetic Sold Out (test fixture)",
+        "productType": "standard",
+        "construction": null,
+        "materials": [],
+        "primaryImage": null,
+        "price": {
+          "currency": "INR",
+          "fromPaise": 6400000,
+          "toPaise": 11200000
+        },
+        "variantCount": 3,
+        "colors": ["Ash"],
+        "availability": "out_of_stock"
+      }
+    ]
+  },
+  "page": {
+    "limit": 24,
+    "hasMore": false,
+    "nextCursor": null
+  }
+}

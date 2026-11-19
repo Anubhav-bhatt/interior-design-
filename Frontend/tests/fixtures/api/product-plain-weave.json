@@ -1,0 +1,101 @@
+{
+  "data": {
+    "id": "01a1d951-08db-7a54-aec7-f5caa7f66b0d",
+    "slug": "synthetic-plain-weave",
+    "name": "Synthetic Plain Weave (test fixture)",
+    "description": "Synthetic test fixture. Not real merchandise.",
+    "productType": "standard",
+    "category": {
+      "slug": "synthetic-rugs",
+      "name": "Synthetic Rugs (test fixture)"
+    },
+    "collections": [
+      {
+        "slug": "synthetic-monsoon-edit",
+        "name": "Synthetic Monsoon Edit (test fixture)"
+      }
+    ],
+    "specifications": {
+      "construction": "flat_weave",
+      "pileHeightMm": null,
+      "thicknessMm": 6,
+      "materials": [
+        {
+          "slug": "wool",
+          "name": "Wool",
+          "percentage": 100
+        }
+      ]
+    },
+    "price": {
+      "currency": "INR",
+      "fromPaise": 4800000,
+      "toPaise": 12500000
+    },
+    "availability": "in_stock",
+    "variants": [
+      {
+        "id": "01a1d951-08dd-79a8-bed1-c3030ee96a73",
+        "sku": "SYN-PLAIN-CHALK-120X180",
+        "color": {
+          "name": "Chalk",
+          "family": "ivory",
+          "hex": "#f2efe8"
+        },
+        "shape": "rectangle",
+        "widthMm": 1200,
+        "lengthMm": 1800,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 4800000
+        },
+        "availability": "in_stock"
+      },
+      {
+        "id": "01a1d951-08dd-7f6b-997a-2c49d800bc9d",
+        "sku": "SYN-PLAIN-CHALK-160X230",
+        "color": {
+          "name": "Chalk",
+          "family": "ivory",
+          "hex": "#f2efe8"
+        },
+        "shape": "rectangle",
+        "widthMm": 1600,
+        "lengthMm": 2300,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 7800000
+        },
+        "availability": "out_of_stock"
+      },
+      {
+        "id": "01a1d951-08dd-7f8d-b380-e85c9f55bfd0",
+        "sku": "SYN-PLAIN-CHALK-200X300",
+        "color": {
+          "name": "Chalk",
+          "family": "ivory",
+          "hex": "#f2efe8"
+        },
+        "shape": "rectangle",
+        "widthMm": 2000,
+        "lengthMm": 3000,
+        "price": {
+          "currency": "INR",
+          "amountPaise": 12500000
+        },
+        "availability": "in_stock"
+      }
+    ],
+    "media": [
+      {
+        "id": "01a1d951-08e1-73a1-94f1-2d450e0e2785",
+        "type": "image",
+        "variantId": null,
+        "assetKey": "synthetic/synthetic-plain-weave/front.jpg",
+        "alt": "Synthetic placeholder: plain weave, front view",
+        "widthPx": 2400,
+        "heightPx": 3000
+      }
+    ]
+  }
+}
