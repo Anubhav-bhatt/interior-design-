@@ -22,6 +22,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "npm run test --workspaces",
+    "demo:setup": "npm run demo:setup --workspace Backend -- --confirm",
+    "demo": "concurrently --kill-others-on-fail --names site,api --prefix-colors green,blue \"npm run demo:site --workspace Frontend\" \"npm run demo:api --workspace Backend\"",
     "db:up": "docker compose -f Backend/docker-compose.yml up --detach --wait",
     "db:down": "docker compose -f Backend/docker-compose.yml down",
     "db:logs": "docker compose -f Backend/docker-compose.yml logs --follow postgres",

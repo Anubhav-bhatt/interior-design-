@@ -119,6 +119,21 @@ Attaches the `demo` images to the synthetic test products in the local `carpet_c
 - moves the fixtures' own records (which point at files that were never created) behind the demonstration images;
 - changes nothing when run again.
 
+## Computer-generated demonstration pieces (Phase 11A)
+
+The 48 demonstration pieces are shown by original pictures, not photographs. `media/renders/render.py` models each shape and renders it; `media/renders.json` records where the pictures come from, what they show and their checksums.
+
+```sh
+python render.py <folder> --samples 56                    # Blender's bpy module; resumable, about 16 s a picture
+npm run media:renders --workspace Frontend -- <folder>    # records, crops to 4:5 and encodes them
+npm run media:verify  --workspace Frontend
+```
+
+- **Rights:** every shape, surface and light comes from the scripts here: no downloaded model, texture, photograph or brand design. A person should confirm Blender's licence wording on output before the pictures are used beyond a demonstration.
+- **Labelled:** every alt text begins "Computer-generated demonstration image:"; every page that shows one says so.
+- **Never** replace real product photography with these, and never attach one to a product that can be bought.
+- Originals stay in `media/originals` (not committed), and can be rendered again.
+
 ## Adding an image
 
 1. Confirm the licence on the source page, and record the evidence. For anything imported to Commons from another site, check that site's licence at the time of publication.

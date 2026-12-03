@@ -66,6 +66,8 @@ const variantSchema = z.object({
   lengthMm: z.number().int().positive(),
   price: z.object({ currency: z.literal("INR"), amountPaise: paise }),
   availability: availabilitySchema,
+  /** In stock, but only a few left. The quantity itself is never published. */
+  lowStock: z.boolean().default(false),
 });
 
 const mediaItemSchema = imageSchema.extend({
@@ -102,6 +104,7 @@ export const collectionSummarySchema = z.object({
   slug: z.string(),
   name: z.string(),
   description: z.string(),
+  coverImage: imageSchema.nullable().default(null),
 });
 
 export const productListResponseSchema = z.object({

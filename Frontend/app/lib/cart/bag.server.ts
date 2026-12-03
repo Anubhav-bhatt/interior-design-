@@ -6,6 +6,7 @@ import {
   mayHaveBag,
   type AccountReply,
 } from "../account/api.server";
+import { anyDemonstration } from "../catalog/demonstration";
 import { formatInr, formatSize } from "../catalog/format";
 import type { ResolvedImage } from "../catalog/types";
 import { resolveImage } from "../media/resolve.server";
@@ -114,7 +115,9 @@ export function toBag(input: unknown): Bag {
     count: cart.count,
     subtotalText: formatInr(cart.subtotal.amountPaise),
     hasIssues: cart.hasIssues,
-    demonstration: lines.some((line) => line.image?.demonstration === true),
+    demonstration:
+      lines.some((line) => line.image?.demonstration === true) ||
+      anyDemonstration(cart.lines.map((line) => line.product)),
   };
 }
 

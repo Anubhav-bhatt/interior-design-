@@ -129,6 +129,7 @@ export default function Expertise() {
       <EnquiryBand
         heading="Not sure where to begin?"
         body="Most projects start with a conversation about the space and how it should feel. You do not need a brief yet."
+        also={{ action: "Request a property visit", to: "/contact?interest=visit" }}
       />
     </>
   );

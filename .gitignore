@@ -30,3 +30,6 @@ Frontend/media/import/*
 
 # Local email outbox (development only; holds sign-in links)
 Backend/.mail-outbox/
+
+# Local verification screenshots
+screenshots/

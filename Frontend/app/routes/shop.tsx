@@ -1,5 +1,7 @@
 import { Link, useLoaderData, useNavigation } from "react-router";
 
+import { CategoryNav } from "~/components/catalog/CategoryNav";
+import { DemonstrationNotice } from "~/components/catalog/DemonstrationNotice";
 import { DiscoveryToolbar } from "~/components/catalog/DiscoveryToolbar";
 import { EmptyState } from "~/components/catalog/EmptyState";
 import { FilterPanel } from "~/components/catalog/FilterPanel";
@@ -12,6 +14,7 @@ import {
   MAX_SEARCH_CURSOR,
   readCursor,
 } from "~/lib/catalog/client.server";
+import { anyDemonstration } from "~/lib/catalog/demonstration";
 import {
   discoveryHref,
   discoveryParams,
@@ -65,7 +68,7 @@ function withoutRejected(state: DiscoveryState, fields: readonly string[]): Disc
 /**
  * One page of matching products, with counts for every filter, from a single
  * search request. The URL is parsed leniently: malformed parts are left out and
- * the customer is told, so a mistyped or outdated link still shows rugs.
+ * the customer is told, so a mistyped or outdated link still shows pieces.
  */
 export async function loader({ request }: Route.LoaderArgs): Promise<ShopData> {
   try {
@@ -145,12 +148,13 @@ export const meta: Route.MetaFunction = ({ loaderData, matches }) => {
   const state = loaderData.discovery.state;
   const parameterised = loaderData.cursor !== null || discoveryParams(state).toString() !== "";
   return pageMeta({
-    title: state.q === "" ? "Shop all rugs" : `Search: ${state.q}`,
+    title: state.q === "" ? "Shop" : `Search: ${state.q}`,
     description:
-      "Every rug currently in the collection, with materials, sizes, prices in rupees and availability.",
+      "Furniture, lighting, rugs, objects, textiles and art, with sizes, prices in rupees and availability.",
     origin: originFrom(matches),
     path: PATH,
-    noIndex: parameterised,
+    // A shop of demonstration pieces is not a shop to index.
+    noIndex: parameterised || anyDemonstration(loaderData.products),
   });
 };
 
@@ -159,7 +163,7 @@ const linkClass = "font-medium text-espresso underline underline-offset-4 hover:
 function NoResults({ state }: { state: DiscoveryState }) {
   if (filterCount(state) > 0) {
     return (
-      <EmptyState title="No rugs match these filters.">
+      <EmptyState title="No pieces match these filters.">
         <p>Remove a filter above, or start again with all of them cleared.</p>
         <p>
           <Link to={discoveryHref(PATH, withoutFilters(state))} className={linkClass}>
@@ -170,11 +174,11 @@ function NoResults({ state }: { state: DiscoveryState }) {
     );
   }
   return (
-    <EmptyState title={`No rugs match “${state.q}”.`}>
+    <EmptyState title={`No pieces match “${state.q}”.`}>
       <p>Try fewer or different words, such as a material, a colour or a size.</p>
       <p>
         <Link to={PATH} className={linkClass}>
-          Browse all rugs
+          Browse the shop
         </Link>
       </p>
     </EmptyState>
@@ -196,12 +200,12 @@ export default function Shop() {
   return (
     <>
       <PageHeader
-        title={searching ? `Results for “${state.q}”` : "All rugs"}
+        title={searching ? `Results for “${state.q}”` : "Shop"}
         // On phones the count sits beside the title; from tablet width it is in the toolbar.
         aside={
           total === null ? undefined : (
             <p aria-hidden="true" className="text-small text-muted sm:hidden">
-              {total} {total === 1 ? "rug" : "rugs"}
+              {total} {total === 1 ? "piece" : "pieces"}
             </p>
           )
         }
@@ -226,9 +230,7 @@ export default function Shop() {
 
         {products.length === 0 && !narrowed && fromStart ? (
           <EmptyState title="The collection is being prepared.">
-            <p>
-              There are no pieces to show yet. When the first rugs are ready, they will appear here.
-            </p>
+            <p>There are no pieces to show yet. When the first are ready, they will appear here.</p>
             <p>
               <Link to="/studio" className={linkClass}>
                 Read about the studio
@@ -237,13 +239,14 @@ export default function Shop() {
           </EmptyState>
         ) : (
           <>
+            {searching ? null : <CategoryNav path={PATH} state={state} facets={facets} />}
             <DiscoveryToolbar path={PATH} state={state} facets={facets} total={total} />
             {facets === null ? null : (
               <FilterPanel path={PATH} state={state} facets={facets} total={total} />
             )}
             <div
               aria-busy={updating}
-              className={`pt-6 transition-opacity duration-200 md:pt-8 ${updating ? "opacity-50" : ""}`}
+              className={`pt-8 transition-opacity duration-200 md:pt-12 ${updating ? "opacity-50" : ""}`}
             >
               {products.length === 0 ? (
                 <NoResults state={state} />
@@ -257,6 +260,7 @@ export default function Shop() {
                 />
               )}
             </div>
+            {anyDemonstration(products) ? <DemonstrationNotice className="mt-12" /> : null}
           </>
         )}
       </div>

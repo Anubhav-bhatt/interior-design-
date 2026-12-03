@@ -4,6 +4,12 @@
  *   node scripts/media.ts fetch    download originals into media/originals/ (git-ignored)
  *   node scripts/media.ts build    crop, resize and encode into public/images/; write CREDITS.md
  *   node scripts/media.ts verify   check every served image against the manifest
+ *   node scripts/media.ts renders <folder>
+ *                                  take in finished renders of the demonstration pieces
+ *
+ * The demonstration shop's images are not photographs: they are rendered by
+ * this project's own scripts (media/renders) and recorded in media/renders.json.
+ * They go through the same encoding and the same checks.
  *
  * Originals are only ever downloaded from Wikimedia's upload host and must
  * match the SHA-1 that Commons publishes for the reviewed file. Downloaded
@@ -28,6 +34,7 @@ import sharp, { type Metadata } from "sharp";
 
 const FRONTEND = path.resolve(import.meta.dirname, "..");
 export const MANIFEST_PATH = path.join(FRONTEND, "media/manifest.json");
+export const RENDERS_PATH = path.join(FRONTEND, "media/renders.json");
 export const CREDITS_PATH = path.join(FRONTEND, "media/CREDITS.md");
 const ORIGINALS = path.join(FRONTEND, "media/originals");
 export const PUBLIC_IMAGES = path.join(FRONTEND, "public/images");
@@ -129,13 +136,15 @@ export interface Asset {
    */
   formats?: { avifMaxWidth?: number; fallbackWidth?: number };
   use: { placement?: string; products?: { slug: string; position: number }[] };
-  generated?: {
-    width: number;
-    height: number;
-    files: GeneratedFile[];
-    /** Largest rendition of each alternate crop. */
-    variants?: Record<string, { width: number; height: number }>;
-  };
+  generated?: Generated;
+}
+
+export interface Generated {
+  width: number;
+  height: number;
+  files: GeneratedFile[];
+  /** Largest rendition of each alternate crop. */
+  variants?: Record<string, { width: number; height: number }>;
 }
 
 export interface Alternate {
@@ -156,13 +165,46 @@ export function readManifest(file: string = MANIFEST_PATH): Manifest {
   return JSON.parse(readFileSync(file, "utf8")) as Manifest;
 }
 
+/**
+ * One computer-generated image of a demonstration piece. Nothing in it comes
+ * from anywhere else, so its provenance is recorded once, for all of them.
+ */
+export interface RenderAsset {
+  key: string;
+  alt: string;
+  original: { width: number; height: number; bytes: number; sha256: string };
+  generated?: Generated;
+}
+
+export interface RenderManifest {
+  $comment: string;
+  version: number;
+  provenance: {
+    creator: string;
+    made: string;
+    statement: string;
+    tool: string;
+    rights: string;
+  };
+  crop: { aspect: [number, number]; focus: [number, number] };
+  widths: number[];
+  formats: { avifMaxWidth: number; fallbackWidth: number };
+  /** What each picture shows, for its alt text: the whole piece, then a closer view. */
+  pieces: Record<string, { whole: string; detail: string }>;
+  assets: RenderAsset[];
+}
+
+export function readRenders(file: string = RENDERS_PATH): RenderManifest {
+  return JSON.parse(readFileSync(file, "utf8")) as RenderManifest;
+}
+
 const stemOf = (key: string): string => key.replace(/\.[a-z0-9]+$/, "");
 const sha = (algorithm: "sha1" | "sha256", data: Buffer): string =>
   createHash(algorithm).update(data).digest("hex");
 /** The name an original is kept under in media/originals, and asked for by the import checklist. */
-export const requiredFileName = (asset: Asset): string =>
+export const requiredFileName = (asset: Pick<Asset, "key">): string =>
   `${stemOf(asset.key).replaceAll("/", "__")}.jpg`;
-const originalPath = (asset: Asset, directory: string = ORIGINALS): string =>
+const originalPath = (asset: Pick<Asset, "key">, directory: string = ORIGINALS): string =>
   path.join(directory, requiredFileName(asset));
 
 // ---------------------------------------------------------------------------
@@ -529,7 +571,16 @@ async function buildAsset(asset: Asset): Promise<void> {
     throw new Error(`Original for ${asset.key} is missing or altered; run "fetch" first.`);
   }
   asset.original.sha256 = sha("sha256", source);
+  asset.generated = await encode(asset, source);
+}
 
+/** Crops, resizes and encodes one image into public/images, replacing its earlier files. */
+async function encode(
+  asset: Pick<Asset, "key" | "crop" | "widths" | "alternates" | "formats"> & {
+    original: { width: number; height: number };
+  },
+  source: Buffer,
+): Promise<Generated> {
   const stem = stemOf(asset.key);
   const directory = path.join(PUBLIC_IMAGES, path.dirname(stem));
   mkdirSync(directory, { recursive: true });
@@ -610,14 +661,93 @@ async function buildAsset(asset: Asset): Promise<void> {
   const primary = files.filter((file) => !/^\.[a-z]+\.w/.test(file.file.slice(stem.length)));
   const largest = primary.at(-1);
   if (largest === undefined) throw new Error(`No files generated for ${asset.key}`);
-  asset.generated = {
+  const total = files.reduce((sum, file) => sum + file.bytes, 0);
+  console.log(`built    ${asset.key}  ${files.length} files, ${(total / 1024).toFixed(0)} KiB`);
+  return {
     width: largest.width,
     height: largest.height,
     files,
     ...(Object.keys(variants).length === 0 ? {} : { variants }),
   };
-  const total = files.reduce((sum, file) => sum + file.bytes, 0);
-  console.log(`built    ${asset.key}  ${files.length} files, ${(total / 1024).toFixed(0)} KiB`);
+}
+
+// ---------------------------------------------------------------------------
+// renders: the demonstration pieces, made by media/renders
+// ---------------------------------------------------------------------------
+
+const RENDER_PREFIX = "demo/pieces/";
+/** Every demonstration alt text begins this way, so nobody can take a picture for a product. */
+export const RENDER_ALT = "Computer-generated demonstration image: ";
+
+/** `demo-marl-sofa-oat-detail.jpg` → the piece, the colour and which view it is. */
+export function parseRenderName(
+  name: string,
+  pieces: readonly string[],
+): { piece: string; colour: string; detail: boolean } | null {
+  const match = /^demo-([a-z0-9-]+?)(-detail)?\.jpg$/.exec(name);
+  if (match === null) return null;
+  const rest = match[1] ?? "";
+  // The longest piece name that fits, so "moon-rug" is never read as "moon".
+  const piece = pieces
+    .filter((candidate) => rest.startsWith(`${candidate}-`))
+    .sort((a, b) => b.length - a.length)[0];
+  if (piece === undefined) return null;
+  return { piece, colour: rest.slice(piece.length + 1), detail: match[2] !== undefined };
+}
+
+/** Takes finished renders into media/originals and records them. Existing records of the same file are kept. */
+async function takeRenders(renders: RenderManifest, folder: string): Promise<void> {
+  mkdirSync(ORIGINALS, { recursive: true });
+  const names = readdirSync(folder)
+    .filter((name) => name.endsWith(".jpg"))
+    .sort();
+  const known = new Map(renders.assets.map((asset) => [asset.key, asset]));
+  for (const name of names) {
+    const parsed = parseRenderName(name, Object.keys(renders.pieces));
+    if (parsed === null) throw new Error(`${name}: not a render of a listed piece`);
+    const { piece, colour, detail } = parsed;
+    const shown = renders.pieces[piece];
+    if (shown === undefined) throw new Error(`${name}: ${piece} has no description`);
+    const data = readFileSync(path.join(folder, name));
+    const meta = await sharp(data, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+    if (meta.format !== "jpeg") throw new Error(`${name}: not a JPEG`);
+    const key = `${RENDER_PREFIX}${piece}-${colour}${detail ? "-detail" : ""}.jpg`;
+    if (!ASSET_KEY.test(key)) throw new Error(`Invalid asset key ${key}`);
+    const sha256 = sha("sha256", data);
+    const existing = known.get(key);
+    const alt = `${RENDER_ALT}${detail ? shown.detail : shown.whole}, in ${colour.replaceAll("-", " ")}.`;
+    if (existing?.original.sha256 === sha256) {
+      existing.alt = alt;
+      continue;
+    }
+    const asset: RenderAsset = {
+      key,
+      alt,
+      original: { width: meta.width, height: meta.height, bytes: data.length, sha256 },
+    };
+    writeFileSync(originalPath(asset), data);
+    known.set(key, asset);
+  }
+  renders.assets = [...known.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+}
+
+async function buildRender(renders: RenderManifest, asset: RenderAsset): Promise<void> {
+  const source = readFileSync(originalPath(asset));
+  if (sha("sha256", source) !== asset.original.sha256) {
+    throw new Error(`Original for ${asset.key} is missing or altered; run "renders" again.`);
+  }
+  asset.generated = await encode(
+    { ...asset, crop: renders.crop, widths: renders.widths, formats: renders.formats },
+    source,
+  );
+}
+
+/** One image to a line: there are many, and the file is only ever read by machines. */
+export function rendersJson(renders: RenderManifest): string {
+  const { assets, ...rest } = renders;
+  const head = JSON.stringify(rest, null, 2).replace(/\n\}$/, "");
+  const lines = assets.map((asset) => `    ${JSON.stringify(asset)}`).join(",\n");
+  return `${head},\n  "assets": [${lines === "" ? "" : `\n${lines}\n  `}]\n}\n`;
 }
 
 /** How the served files differ from the original, for the licensing record. */
@@ -635,7 +765,7 @@ function changesMade(asset: Asset): string {
   return `${primary}${alternates.length === 0 ? "" : `, plus ${alternates.join(" and ")}`}, re-encoded as AVIF and WebP (${avifNote}one ${fallback} px JPEG fallback), metadata removed.`;
 }
 
-export function creditsMarkdown(manifest: Manifest): string {
+export function creditsMarkdown(manifest: Manifest, renders: RenderManifest): string {
   const rows = manifest.assets.map((asset) => {
     const via = asset.source.via ? ` (originally published on ${asset.source.via.platform})` : "";
     return [
@@ -665,6 +795,16 @@ export function creditsMarkdown(manifest: Manifest): string {
     "No photograph listed here shows a product sold by this business or a space designed by the studio. Studio photographs (`studio/…`) are licensed reference images of other spaces, used to illustrate concept studies and editorial pages. Images marked as demonstration images appear only on synthetic test products in development.",
     "",
     ...rows,
+    "## Computer-generated images of demonstration pieces",
+    "",
+    `${renders.assets.length} images under \`${RENDER_PREFIX}\`, recorded one by one, with checksums, in \`media/renders.json\`. ${renders.provenance.statement}`,
+    "",
+    `- **Creator:** ${renders.provenance.creator}`,
+    `- **Made:** ${renders.provenance.made}, with ${renders.provenance.tool}`,
+    `- **Rights:** ${renders.provenance.rights}`,
+    `- **Served as:** ${renders.widths.join(", ")} px wide, re-encoded as AVIF and WebP (one ${renders.formats.fallbackWidth} px JPEG fallback), metadata removed`,
+    "- **Used for:** the demonstration shop only (`demo-` products), in the isolated demonstration database",
+    "",
   ].join("\n");
 }
 
@@ -675,11 +815,34 @@ export function creditsMarkdown(manifest: Manifest): string {
 /** Every problem with the served images, or an empty list. */
 export async function verifyManifest(
   manifest: Manifest,
+  renders: RenderManifest,
   imagesDir: string = PUBLIC_IMAGES,
 ): Promise<string[]> {
   const problems: string[] = [];
   const keys = new Set<string>();
   const expected = new Set<string>();
+
+  async function checkFiles(files: readonly GeneratedFile[]): Promise<void> {
+    for (const file of files) {
+      expected.add(file.file);
+      const full = path.join(imagesDir, file.file);
+      if (!existsSync(full)) {
+        problems.push(`${file.file}: missing`);
+        continue;
+      }
+      const data = readFileSync(full);
+      if (data.length === 0 || data.length !== file.bytes)
+        problems.push(`${file.file}: size differs`);
+      if (sha("sha256", data) !== file.sha256) problems.push(`${file.file}: checksum differs`);
+      const meta = await sharp(data).metadata();
+      const format = meta.format === "heif" ? "avif" : meta.format === "jpeg" ? "jpg" : meta.format;
+      if (format !== file.format || meta.width !== file.width || meta.height !== file.height) {
+        problems.push(`${file.file}: decodes as ${meta.format} ${meta.width}×${meta.height}`);
+      }
+      if (meta.exif !== undefined || meta.xmp !== undefined)
+        problems.push(`${file.file}: metadata not removed`);
+    }
+  }
 
   for (const asset of manifest.assets) {
     if (!ASSET_KEY.test(asset.key)) problems.push(`${asset.key}: invalid key`);
@@ -711,25 +874,26 @@ export async function verifyManifest(
       problems.push(`${asset.key}: not built`);
       continue;
     }
-    for (const file of asset.generated.files) {
-      expected.add(file.file);
-      const full = path.join(imagesDir, file.file);
-      if (!existsSync(full)) {
-        problems.push(`${file.file}: missing`);
-        continue;
-      }
-      const data = readFileSync(full);
-      if (data.length === 0 || data.length !== file.bytes)
-        problems.push(`${file.file}: size differs`);
-      if (sha("sha256", data) !== file.sha256) problems.push(`${file.file}: checksum differs`);
-      const meta = await sharp(data).metadata();
-      const format = meta.format === "heif" ? "avif" : meta.format === "jpeg" ? "jpg" : meta.format;
-      if (format !== file.format || meta.width !== file.width || meta.height !== file.height) {
-        problems.push(`${file.file}: decodes as ${meta.format} ${meta.width}×${meta.height}`);
-      }
-      if (meta.exif !== undefined || meta.xmp !== undefined)
-        problems.push(`${file.file}: metadata not removed`);
+    await checkFiles(asset.generated.files);
+  }
+
+  for (const asset of renders.assets) {
+    if (!ASSET_KEY.test(asset.key) || !asset.key.startsWith(RENDER_PREFIX)) {
+      problems.push(`${asset.key}: invalid key for a render`);
     }
+    if (keys.has(asset.key)) problems.push(`${asset.key}: duplicate key`);
+    keys.add(asset.key);
+    if (!asset.alt.startsWith(RENDER_ALT)) {
+      problems.push(`${asset.key}: alt text must say it is a computer-generated demonstration`);
+    }
+    if (asset.generated === undefined) {
+      problems.push(`${asset.key}: not built`);
+      continue;
+    }
+    await checkFiles(asset.generated.files);
+  }
+  if (renders.assets.length > 0 && renders.provenance.rights.trim() === "") {
+    problems.push("renders.json: no rights statement");
   }
 
   // Nothing may be served from /images without a manifest entry.
@@ -749,6 +913,7 @@ export async function verifyManifest(
 async function main(): Promise<void> {
   const command = process.argv[2];
   const manifest = readManifest();
+  const renders = readRenders();
   if (command === "fetch") {
     await fetchOriginals(manifest);
     writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -760,9 +925,33 @@ async function main(): Promise<void> {
         await buildAsset(asset);
       }
     }
+    for (const asset of renders.assets) {
+      if (only.length === 0 || only.some((prefix) => asset.key.startsWith(prefix))) {
+        await buildRender(renders, asset);
+      }
+    }
     writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
-    writeFileSync(CREDITS_PATH, creditsMarkdown(manifest));
+    writeFileSync(RENDERS_PATH, rendersJson(renders));
+    writeFileSync(CREDITS_PATH, creditsMarkdown(manifest, renders));
     console.log(`wrote    ${path.relative(FRONTEND, CREDITS_PATH)}`);
+  } else if (command === "renders") {
+    const folder = process.argv[3];
+    if (folder === undefined) throw new Error("Usage: node scripts/media.ts renders <folder>");
+    await takeRenders(renders, folder);
+    const unbuilt = renders.assets.filter((asset) => asset.generated === undefined);
+    // Encoding is slow and each picture is independent. Saved as it goes, so it can be resumed.
+    const waiting = [...unbuilt];
+    const worker = async () => {
+      for (let asset = waiting.shift(); asset !== undefined; asset = waiting.shift()) {
+        await buildRender(renders, asset);
+        console.log(asset.key);
+        writeFileSync(RENDERS_PATH, rendersJson(renders));
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    writeFileSync(RENDERS_PATH, rendersJson(renders));
+    writeFileSync(CREDITS_PATH, creditsMarkdown(manifest, renders));
+    console.log(`${renders.assets.length} renders recorded, ${unbuilt.length} built now.`);
   } else if (command === "import") {
     const outcome = await importOriginals(manifest);
     writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
@@ -781,21 +970,19 @@ async function main(): Promise<void> {
     writeFileSync(IMPORT_CHECKLIST_PATH, importChecklist(manifest));
     console.log(`wrote    ${path.relative(FRONTEND, IMPORT_CHECKLIST_PATH)}`);
   } else if (command === "verify") {
-    const problems = await verifyManifest(manifest);
-    const files = manifest.assets.reduce(
-      (sum, asset) => sum + (asset.generated?.files.length ?? 0),
-      0,
-    );
+    const problems = await verifyManifest(manifest, renders);
+    const assets = [...manifest.assets, ...renders.assets];
+    const files = assets.reduce((sum, asset) => sum + (asset.generated?.files.length ?? 0), 0);
     if (problems.length > 0) {
       for (const problem of problems) console.error(`  ${problem}`);
       process.exitCode = 1;
     } else {
       console.log(
-        `${manifest.assets.length} assets, ${files} files: all present, decodable and matching the manifest.`,
+        `${assets.length} assets (${renders.assets.length} of them renders), ${files} files: all present, decodable and matching the manifest.`,
       );
     }
   } else {
-    console.error("Usage: node scripts/media.ts <fetch|import|checklist|build|verify>");
+    console.error("Usage: node scripts/media.ts <fetch|import|checklist|renders|build|verify>");
     process.exitCode = 1;
   }
   if (!statSync(MANIFEST_PATH).isFile()) process.exitCode = 1;

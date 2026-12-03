@@ -13,12 +13,21 @@ const origin = (name: string) =>
     .url({ protocol: /^https?$/, error: `${name} must be an http(s) URL` })
     .transform((value) => new URL(value).origin);
 
+/** Hosts that may use plain http for SITE_URL in production: previewing a production build locally. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 const envSchema = z
   .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     /** Where the catalogue API is reached from this server. Never sent to browsers. */
     CATALOG_API_URL: origin("CATALOG_API_URL").default("http://127.0.0.1:3001"),
     CATALOG_API_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(4_000),
-    /** Public origin used in canonical URLs. Defaults to the origin of each request. */
+    /**
+     * The site's public origin, used for canonical URLs, social previews, the
+     * sitemap and the security headers. Required in production (https), so the
+     * Host header a client sends can never decide them. In development it
+     * defaults to the origin of each request.
+     */
     SITE_URL: origin("SITE_URL").optional(),
     MEDIA_PROVIDER: z.enum(["local", "cloudinary"]).default("local"),
     MEDIA_CLOUDINARY_CLOUD_NAME: z
@@ -27,6 +36,26 @@ const envSchema = z
       .optional(),
   })
   .superRefine((env, ctx) => {
+    if (env.NODE_ENV === "production") {
+      if (env.SITE_URL === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["SITE_URL"],
+          message:
+            "Required in production: the site's public https origin, e.g. https://www.example.com",
+        });
+      } else {
+        // A value that is not a URL at all is already reported by the rule above.
+        const url = URL.parse(env.SITE_URL);
+        if (url !== null && url.protocol !== "https:" && !LOCAL_HOSTS.has(url.hostname)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["SITE_URL"],
+            message: "Must use https in production (plain http is allowed only for localhost)",
+          });
+        }
+      }
+    }
     if (env.MEDIA_PROVIDER === "cloudinary" && env.MEDIA_CLOUDINARY_CLOUD_NAME === undefined) {
       ctx.addIssue({
         code: "custom",
@@ -37,6 +66,8 @@ const envSchema = z
   });
 
 export interface ServerConfig {
+  /** True when NODE_ENV is production: SITE_URL is then guaranteed. */
+  readonly production: boolean;
   readonly catalogApiUrl: string;
   readonly catalogApiTimeoutMs: number;
   readonly siteUrl: string | null;
@@ -60,6 +91,7 @@ export function loadServerConfig(source: Record<string, string | undefined>): Se
 
   const env = result.data;
   return {
+    production: env.NODE_ENV === "production",
     catalogApiUrl: env.CATALOG_API_URL,
     catalogApiTimeoutMs: env.CATALOG_API_TIMEOUT_MS,
     siteUrl: env.SITE_URL ?? null,

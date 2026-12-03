@@ -35,6 +35,7 @@
 
   /* Lines */
   --color-line: #d9d4cb; /* hairlines on light (decorative) */
+  --color-rule: #85827b; /* the line under a form field: 3.4:1 on ivory */
   --color-line-dark: rgb(243 240 234 / 0.16); /* hairlines on dark */
 
   /*

@@ -172,7 +172,7 @@ describe("privacy, terms and cookies", () => {
           schema.indexOf('pgTable(\n  "enquiries"'),
           schema.indexOf("export const notificationKind"),
         )
-        .matchAll(/\b(?:text|uuid|integer|timestamptz|enquiry[A-Za-z]+)\("([a-z_]+)"/g),
+        .matchAll(/\b(?:text|uuid|integer|timestamptz|date|time|enquiry[A-Za-z]+)\("([a-z_]+)"/g),
     ].map((match) => match[1]);
     const described: Record<string, string> = {
       name: "your name",
@@ -183,6 +183,12 @@ describe("privacy, terms and cookies", () => {
       budget: "approximate budget",
       preferred_contact: "how you would prefer to be contacted",
       phone: "phone number",
+      request_type: "what you asked for",
+      services: "the services it concerns",
+      property_size: "the size of the property",
+      preferred_date: "a date you would prefer",
+      // Part of the preferred date; this site does not ask for it.
+      preferred_time: "a date you would prefer",
       message: "your message",
       consented_at: "the time you agreed",
       submission_id: "a random reference",

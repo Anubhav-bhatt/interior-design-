@@ -619,7 +619,7 @@ describe("/cart, server-rendered", () => {
   it("has an empty state with one action", () => {
     const html = render(EMPTY_BAG);
     expect(text(html)).toContain("Your bag is empty.");
-    expect(html).toMatch(/<a[^>]*href="\/shop"[^>]*>Explore Rugs/);
+    expect(html).toMatch(/<a[^>]*href="\/shop"[^>]*>Explore the shop/);
     expect(html).not.toContain("<form");
     expect(html).not.toContain('data-testid="subtotal"');
   });
@@ -651,7 +651,7 @@ describe("/cart, server-rendered", () => {
       demonstration: true,
     };
     const html = render(demo);
-    expect(text(html)).toContain("Photographs are demonstration images.");
+    expect(text(html)).toContain("Demonstration pieces and images: nothing here is for sale.");
     expect(html).toContain('href="/image-credits"');
     expect(text(render(twoLines))).not.toContain("demonstration");
   });

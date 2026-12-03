@@ -2076,3 +2076,268 @@ Nothing was committed, pushed or deployed.
 - **Simulated mobile LCP:** above target (see "Performance").
 - **Operator access:** terminal only. A browser administration screen needs an operator authorisation model in a later phase.
 - **Unchanged from earlier phases:** view transitions on React Router's deprecated API; 21.9 MB of committed image derivatives; no screen-reader or device testing.
+
+## Phase 10 — Studio website launch readiness
+
+**Date:** 2 December 2026
+**Status:** COMPLETE WITH LIMITATIONS. The technical work that needs no outside decision is implemented and verified. **The website is not ready to launch:** it waits for the studio's facts and approvals, a domain, a host, an email provider and the migration approval.
+
+### Summary
+
+- **Security headers:** set by the storefront itself, with a content security policy whose nonce is new for every response.
+- **`SITE_URL`:** required in production; a forged `Host` header no longer decides canonical or social addresses.
+- **SEO:** `/sitemap.xml` and `/robots.txt`, generated from the site's real content.
+- **Email:** Resend recommended; its transport is built, tested against a substitute server, and switched off.
+- **Jobs:** the clean-up runs one at a time; `notify` and the new `status` report problems by exit code.
+- **Migration and restore:** rehearsed on throwaway servers. The development database was not touched.
+- **Launch document:** [LAUNCH.md](LAUNCH.md) holds the environment, hosting, email, migration, jobs, backup, monitoring, security, SEO and launch checklists.
+
+No visible design, copy or motion changed, except one corrected sentence in the draft privacy notice.
+
+### Security headers
+
+- **Where:** `app/entry.server.tsx` (React Router's default entry, plus the headers) and `app/lib/security/`.
+- **Policy:** scripts only with the response's nonce, plus the hash of the one pre-paint script; nothing from third parties; no framing. Built servers only; Vite's development server is unaffected.
+- **Others:** `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options`, `Cross-Origin-Opener-Policy`; HSTS (one year, without subdomains) and `upgrade-insecure-requests` only in production with https.
+- **A route's stricter header is kept:** account pages keep `Referrer-Policy: same-origin`. Found before release: the new default would have weakened it.
+- **Defect found by the policy:** Vite inlined one small font subset as a `data:` URL, which the policy blocked on every page. Fonts now stay files; the stylesheet shrank by 3 KB.
+- **Start-up checks:** in production the storefront exits, naming the variable, when `SITE_URL` is missing, malformed, or plain http on a public host.
+
+### SEO
+
+- **Sitemap:** 11 addresses today, each 200, canonical to itself and not `noindex`. Legal pages join when approved; the shop joins when a real product is published. With the API down it answers with the studio's pages and is not cached.
+- **Robots:** excludes only `/search-suggestions`, and names the sitemap. Drafts rely on `noindex`.
+- **`/healthz`:** answers without the API or the database.
+
+### Email
+
+- **Compared:** Resend, Postmark and ZeptoMail, from their public pages. Resend: free at this volume, and its idempotency keys match the outbox's at-least-once delivery. Its account data is stored in the US.
+- **Built:** `MAIL_TRANSPORT=resend` with `RESEND_API_KEY` and `MAIL_FROM`, required together and validated without echoing values; the key is removed from logs. A refused key or a reached limit leaves the notification untouched, with no attempt counted.
+- **Not done, on purpose:** no account, no credentials, no email sent, no acknowledgement to the sender. The `reply_to` field is unproven until the first approved test.
+
+### Scheduled jobs
+
+- **Lock:** `src/db/job-lock.ts`, a PostgreSQL session advisory lock on its own connection. No Redis, no queue.
+- **`status`:** counts only, exit 1 when a notification failed or waited longer than `--max-age` minutes.
+- **`notify`:** exit 1 on a final failure, or when production cannot send.
+- Nothing is scheduled anywhere.
+
+### Database readiness
+
+| Check                                                                               | Result                                                                                                                                                                                          |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0005`–`0012`, read line by line                                                    | Additive only                                                                                                                                                                                   |
+| Empty PostgreSQL 18, owner without superuser but with `CREATEROLE`, production mode | Refused without `MIGRATE_CONFIRM_DATABASE`; 13 applied; the second run 0; the API's role provisioned; the API refused the owner's role, then started with its own and stored two test enquiries |
+| Jobs on that database                                                               | `notify` and `status` gave the documented exit codes; the clean-up ran; the runtime role could not list enquiries                                                                               |
+| Backup and restore to a second, new server                                          | All counts equal (enquiries, outbox, migrations, triggers, grants). **Found:** it fails unless the group role is created first; the procedure says so                                           |
+| Persistent development database                                                     | **Not migrated.** Still `0004`, with identical row counts before and after the phase                                                                                                            |
+
+Both throwaway servers were removed.
+
+### Hosting, backup and monitoring
+
+- **Recommended:** Render, Singapore: about $22–35 (₹2,070–3,280) a month before tax and extra traffic. DigitalOcean Bangalore is the alternative if data must stay in India and PostgreSQL 18 is confirmed there. No account, configuration file, domain or DNS record was created.
+- **`TRUST_PROXY` must stay 0:** the storefront does not forward visitors' addresses, so trusting a proxy would count every visitor as one client.
+- **Backups and monitoring:** strategy and commands in LAUNCH.md. **Nothing is active.**
+
+### Performance (Lighthouse 13, final production build, this machine)
+
+| Transport                                        | Page                                                         | Result                                       |
+| ------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------- |
+| HTTP/1.1 (`react-router-serve`), simulated       | `/` (2 runs)                                                 | 91, FCP 2.1 s, LCP 3.2 s                     |
+| HTTP/2 and TLS (local proxy), simulated          | `/` (3 runs)                                                 | 98, FCP 1.7 s, LCP 2.3 s                     |
+| HTTP/2 and TLS, simulated                        | `/projects`, a project, `/expertise`, `/contact`, `/privacy` | 98, 98, 99, 98, 99; LCP 2.0–2.3 s            |
+| HTTP/2 and TLS, applied throttling (earlier run) | `/`                                                          | 96, LCP 2.6 s: the proxy does not prioritise |
+| HTTP/2 and TLS, desktop                          | `/`                                                          | 100, LCP 0.4 s                               |
+
+CLS 0 and TBT 0 ms; accessibility and best practices 100. Phase 09's conclusion, that 2.5 s needed an architectural change, held only for the local server's HTTP/1.1. No animation or font preload was removed. Remaining risks: the host must serve HTTP/2; `/images/*` is sent with `max-age=0` and needs an edge rule; real devices, a live host and INP are unmeasured.
+
+### Local development
+
+README now gives the start-up order, what each page needs, and the three usual failures. The `/shop` 503 reported before this phase was the API and database not running; that behaviour is deliberate and unchanged.
+
+### Testing
+
+| Check                                         | Result                                                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Typecheck, lint, format, build                | Pass                                                                                              |
+| Frontend (Vitest)                             | **314 passed** (296 before)                                                                       |
+| Backend (Vitest)                              | **428 passed** (404 before)                                                                       |
+| Content security policy, 16 pages × 3 engines | **0 problems**; injected script blocked; framing refused; the control without headers fails       |
+| Studio interactions, 3 engines                | **16/16** in each                                                                                 |
+| Shop and accounts regression, 3 engines       | **8/8** in each                                                                                   |
+| Accessibility (axe)                           | **0 violations in 55 audits**                                                                     |
+| Layout, 17 pages × 8 viewports × 3 engines    | **408 page views, 0 problems**                                                                    |
+| Dependencies                                  | Running site: **0** advisories. Development tools: 12 moderate, 1 critical (Windows only), listed |
+
+The three-engine interaction, axe and layout runs used the build before four lint-only edits (an unused parameter, `startsWith` for a pattern, and two test files). On the final build, the policy check was repeated in all three engines, and the interaction and shop checks in Chromium. One Firefox run of the policy check stalled in the test script, inside the refused frame; the script's wait was bounded and it passed.
+
+**Not run:** a real host, HTTPS domain or CDN; the real email service; real devices and Safari; screen readers; the migration on the development database; a provider's own backup and restore; alerts.
+
+### Files
+
+- **Frontend, added:** `app/entry.server.tsx`, `app/lib/security/{headers.server,pre-paint}.ts`, `app/lib/sitemap.server.ts`, `app/routes/{sitemap,robots,healthz}.ts`, `tests/{security-headers,sitemap}.test.ts`.
+- **Frontend, changed:** `app/lib/config.server.ts`, `app/lib/legal/documents.ts`, `app/root.tsx`, `app/routes.ts`, `vite.config.ts`, `tests/seo.test.ts`.
+- **Backend, added:** `src/db/job-lock.ts`, `tests/mailer.test.ts`, `tests/integration/job-lock.test.ts`.
+- **Backend, changed:** `src/lib/{mailer,logger}.ts`, `src/config/env.ts`, `src/server.ts`, `src/modules/enquiry/enquiry.{notifications,operator}.ts`, `scripts/{enquiries,auth-cleanup}.ts`, `.env.example` (commented placeholders), `tests/env.test.ts`, `tests/integration/enquiry.operations.test.ts`.
+- **Root:** `LAUNCH.md` (new), `README.md`, `ARCHITECTURE.md`, `PROJECT_CONTEXT.md`, this entry.
+- **Not changed:** `Backend/.env`, migrations, dependencies, the development database, the design.
+
+Nothing was committed, pushed, migrated, purchased, sent or deployed.
+
+### Remaining blockers
+
+- **Business and legal:** 17 facts to supply and 9 drafts to approve; LAUNCH.md, section 11, lists which are required. A completed project, or the decision to launch with concept studies only. Whether the shop and accounts stay visible.
+- **Decisions and credentials:** domain, hosting, email provider, alert recipients, migration approval.
+- **Technical, after hosting exists:** production migration; email activation and one test; scheduling; backups with a rehearsed restore; monitoring; per-visitor rate limits, `nosniff` and image caching at the edge; live performance, device and screen-reader checks.
+
+## Phase 11A — Client showcase: consultation requests, Contact redesign and demonstration shop
+
+**Date:** 3 December 2026
+**Status:** COMPLETE WITH LIMITATIONS. Everything asked for is built and verified against an isolated demonstration database. The development database was **not** migrated, so consultations, accounts and the bag still do not work there.
+
+### Summary
+
+- **Contact:** redesigned as one page that takes consultation, studio and property-visit requests through the existing enquiry system.
+- **Journeys:** three understated paths end in a real reference.
+- **Shop:** 48 demonstration pieces with original computer-generated pictures, in a database of their own.
+- **Refinements:** shop, collections, product and bag.
+- **For the meeting:** [DEMO.md](DEMO.md).
+
+A second brief, received during the phase, replaced the separate step-by-step consultation page first planned with the single `/contact` page.
+
+### Found and resolved
+
+| Issue                                                             | Resolution                                                                                         |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| API "PostgreSQL is not reachable"; `/shop` 503                    | Docker Desktop was not running, so nor was the database. Started; nothing was hidden or hard-coded |
+| A due notification could be missed by a fraction of a second      | Timestamps compared at the stored precision                                                        |
+| `demo:enquiries` found no database                                | An empty `MIGRATION_DATABASE_URL` is now replaced by `DATABASE_URL`; tested                        |
+| Two collections shared a cover                                    | Each collection has its own lead piece; tested                                                     |
+| `/cart` skipped a heading level (axe)                             | Lines are `h2` on the page and `h3` in the drawer                                                  |
+| Expertise offered only a property visit                           | "Request a consultation" beside it                                                                 |
+| Building the pictures took about nine seconds each, one at a time | Eight are built at once: 94 in a minute                                                            |
+
+### Consultation and Contact
+
+- **Form:** full name, email, phone (optional), five interests, project location, the project (optional); budget, property size and preferred date behind one line; consent; one button.
+- **Stored** in `enquiries`, notified through the existing outbox. No email was sent.
+- **Kept:** origin check, bounded input, honeypot, throttle, duplicate protection, reference, focus management, working without JavaScript.
+- **Confirmation:** the real reference; "No appointment has been made yet"; no claim of an email; no availability is shown anywhere.
+- **Not on the form,** because the brief lists its exact fields: online consultation and a preferred time (the API accepts both), preferred contact method, and timing.
+- **Migrations:** `0013_consultation_requests`, `0014_consultation_grants`. `0013` makes `message` optional for consultations and replaces its length check; no data is removed. It was corrected in place before it had been applied anywhere but throwaway databases.
+
+### Demonstration shop
+
+- **48 pieces, 134 variants:** furniture 10, lighting 8, rugs and carpets 8, decor and objects 9, soft furnishings 7, art and accessories 6; four collections.
+- **Every stock state:** in stock, only a few left, sold out, paused, one of a kind.
+- **No invented maker, material, origin or certificate** (a test checks the text). Colours that resemble a material say "tone".
+- **Labelled:** one notice a page, alt text that begins "Computer-generated demonstration image:", `noindex`, no Product structured data, not in the sitemap.
+
+### Pictures and rights
+
+- **164 pictures**, 4:5, in three widths and three formats (1,537 files on the whole site verified by checksum; 23 MB for these).
+- **Original work:** shapes, surfaces and light are generated by `Frontend/media/renders`. No downloaded model, texture, photograph or brand design.
+- **Coverage:** a whole picture of all 105 piece-and-colour combinations; 59 close-ups, at least one for each piece. The other 46 close-ups were left out to save time.
+- **A person should confirm** Blender's licence wording on output: its site refused automated requests.
+
+### Shop, product and bag
+
+- **Shop:** category names in one line, three spacious columns, search, filters, sort, "Load more".
+- **Collections:** staggered covers. **Product:** larger picture, low stock in words, related pieces from the collection, size guide only when there is more than one size.
+- **Bag:** "Online checkout is not open yet"; nothing is reserved or deducted; no tax, delivery charge or discount.
+
+### Demonstration database
+
+`npm run demo:setup`, then `npm run demo`. `carpet_commerce_demo`, on the server in `Backend/.env`; that file is never written and the database it names is never opened. Refuses production, other machines, and any database that holds other products. Drops nothing. Its API runs as the owner role, as development does, and logs the warning.
+
+It holds 10 test requests (archived), two test customers and their bags from this phase.
+
+### Testing
+
+| Check                                               | Result                                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Typecheck, lint, format, build, `drizzle-kit check` | Pass                                                                                          |
+| Frontend (Vitest)                                   | **329 passed** (314 before)                                                                   |
+| Backend (Vitest, disposable databases)              | **474 passed** (428 before)                                                                   |
+| Search latency budget                               | Pass. It failed while pictures were rendering (p95 334 and 683 ms) and passed once they ended |
+| Images                                              | 194 assets, 1,537 files: present, decodable, matching                                         |
+| Journeys A, B and C                                 | Submitted; references returned; right request types stored                                    |
+| Duplicates                                          | Three replays and a double click: one reference, one row                                      |
+| Throttle; studio and visit together; empty form     | Refused, with the entered text kept                                                           |
+| Without JavaScript; reduced motion                  | Pass                                                                                          |
+| Bag                                                 | Limits, quantities, subtotals, return visit, guest and second-device merge, removal           |
+| 13 pages × 3 sizes; Contact × 6 sizes               | 0 overflow, 0 axe violations, 0 console errors, 0 broken images                               |
+| `0005`–`0014` on a copy of the development database | 10 applied, the second run 0, all 81 rows kept; copy removed                                  |
+
+**Not run:** Safari, Firefox, real devices, screen readers, Lighthouse.
+
+### Files
+
+- **Backend, added:** `migrations/0013_*`, `0014_*`; `scripts/{demo,demo-catalog}.ts`; `tests/demo.test.ts`, `tests/integration/demo-catalog.test.ts`.
+- **Backend, changed:** enquiry module, schema, repository, operator command and tests; collection covers and low stock in the catalogue module; `package.json`.
+- **Frontend, added:** `lib/enquiry/form.ts`, `lib/catalog/demonstration.ts`, `components/catalog/{CategoryNav,DemonstrationNotice}.tsx`, `scripts/demo.ts`, `media/renders.json`, `media/renders/`, `public/images/demo/pieces/`.
+- **Frontend, changed:** Contact, shop, collection, product, bag, expertise, studio, projects, image credits and privacy; styles; the media pipeline; tests.
+- **Root:** `DEMO.md`; `README`, `ARCHITECTURE`, `PROJECT_CONTEXT`, `LAUNCH`; `package.json`; `.gitignore` and `.prettierignore`.
+- **Not changed:** `Backend/.env`, dependencies, the development database, the header and footer.
+
+Nothing was committed, pushed, deployed, purchased or sent.
+
+### Remaining
+
+- **Approval needed:** apply `0005`–`0014` to the development database (README, "Activating the development database"). _Given and done: see the follow-up below._
+- **From the studio:** the facts and approvals in LAUNCH.md; real projects, products and photographs.
+- **Later phases:** checkout and payment, inventory management, an administration screen.
+
+### Follow-up: the demonstration catalogue in `npm run dev` (executed on 3 December 2026)
+
+**Reported:** the 48 pieces are not on http://localhost:5173/shop.
+
+**Cause:** nothing is broken. The development API reads `carpet_commerce_dev` (8 test fixtures, 5 of them public, migration `0004`); the pieces were only ever written to `carpet_commerce_demo`, as Phase 11A required. The pictures are already served on 5173. The Phase 11A seed could not have been used: it refuses a database that holds other products, and its command only ever opens the demonstration database.
+
+**Prepared:** `npm run db:seed:demo` (README, "Demonstration"), with 15 new tests.
+
+**Needed?** The import, yes, for the pieces to be in that database. The migrations, no, to see them (the 79 catalogue columns are identical in both databases); yes, for Add to bag, accounts and consultation requests.
+
+**Rehearsed** on three disposable copies of the development database, since dropped:
+
+| Check                                                 | Result                                                            |
+| ----------------------------------------------------- | ----------------------------------------------------------------- |
+| Import then migrate; migrate then import; import only | Every existing row (81) unchanged by digest; the same rows added  |
+| Import again                                          | Nothing changed                                                   |
+| Development-mode shop on the import-only copy         | 53 pieces (48 and 5 fixtures), 0 broken images, 0 axe violations  |
+| Add to bag on the import-only copy                    | 503, "We could not reach your bag just now", as before            |
+| After migrating that copy, API not restarted          | Bag and a consultation request worked                             |
+| Every variant and picture                             | 134 variant pages; 1,148 image files for 164 pictures, all served |
+
+**Executed** on `carpet_commerce_dev`, after the owner approved both operations:
+
+| Step                                          | Result                                                                                                                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State before                                  | As rehearsed: 5 migrations, 81 rows, the same digest                                                                                                           |
+| Backup                                        | `~/carpet_commerce_dev-before-demo-2026-12-03.sql`; restored into a disposable database (81 rows, the same digest), since dropped                              |
+| `npm run db:migrate`                          | 10 applied; the second run 0; the 81 rows unchanged by digest                                                                                                  |
+| `npm run db:seed:demo … --confirm`            | 48 products, 134 variants, 134 stock levels, 209 image records, 4 collections, 75 places in them, 6 categories; the second run changed nothing; 81 rows intact |
+| http://localhost:5173/shop, without a restart | 53 pieces (48, then the 5 public fixtures), 0 broken images, 0 axe violations, 0 console errors                                                                |
+| Collections                                   | 6 listed; the 4 demonstration ones open with their pieces, 0 broken images                                                                                     |
+| Variants and pictures                         | 134 variant pages; 1,148 image files for 164 pictures, all served                                                                                              |
+| Bag                                           | Add and remove worked                                                                                                                                          |
+| Sitemap                                       | No demonstration piece or fixture                                                                                                                              |
+| `carpet_commerce_demo`                        | Unchanged; `npm run demo` still works on its own                                                                                                               |
+
+The bag check left one empty guest bag in `carpet_commerce_dev`. `Backend/.env` was not changed. Nothing was committed, pushed or deployed.
+
+**To know:** the import preserved the eight fixtures, so the five public ones still followed the 48 pieces in the shop and their two collections stayed on `/collections`. There is no undo command for the import; the backup is the way back.
+
+**Then: the test fixtures hidden**, after separate approval, because it changes existing rows. Rehearsed on a disposable copy first; backup `~/carpet_commerce_dev-before-hiding-fixtures-2026-12-03.sql`, restored and compared row by row before the change.
+
+| Check                              | Result                                                                                                           |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Rows changed                       | 5 products and 2 collections, `published` to `archived` (and `updated_at`); 5 search entries rebuilt by triggers |
+| Rows added or removed              | 0; no other table changed                                                                                        |
+| Shop and collections               | 48 pieces, 4 collections, no fixture in the pages, the search or the category line; 0 broken images              |
+| Their product and collection links | 404                                                                                                              |
+| 390, 768 and 1440 wide             | 0 overflow, 0 console errors, 0 axe violations at the top of the page                                            |
+| Showing them again (README)        | Tested on a copy: 53 pieces and 6 collections return, in the same order                                          |
+
+At 390 wide, scrolled to the end, axe flags "Discuss a project" for target size. It is 139 × 44 px and lies partly under the sticky header at that position. `/studio`, which shows no products, gives the same result.

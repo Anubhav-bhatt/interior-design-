@@ -17,7 +17,7 @@ import {
 import type { ResolvedImage } from "~/lib/catalog/types";
 import Collection from "~/routes/collection";
 import Collections from "~/routes/collections";
-import Product from "~/routes/product";
+import Product, { meta as productMeta, type loader as productLoader } from "~/routes/product";
 import Shop from "~/routes/shop";
 
 const fixture = (file: string): unknown =>
@@ -192,7 +192,7 @@ describe("/collections and /collections/:slug", () => {
 
   it("lists each published collection as a link", () => {
     const html = render(Collections, "/collections", {
-      collections: list.data,
+      collections: list.data.map((item) => ({ ...item, image: null, imageAlt: "" })),
       cursor: null,
       nextCursor: null,
     });
@@ -243,6 +243,8 @@ describe("/collections and /collections/:slug", () => {
   });
 });
 
+type ProductData = Awaited<ReturnType<typeof productLoader>>;
+
 describe("/products/:slug", () => {
   const load = (file: string, withPhotos = false) => {
     const { media, ...product } = productDetailResponseSchema.parse(fixture(file)).data;
@@ -256,6 +258,7 @@ describe("/products/:slug", () => {
           alt: item.alt,
           image: withPhotos ? photograph : null,
         })),
+      related: null as ProductData["related"],
     };
   };
   const study = load("product-colour-study.json");
@@ -473,6 +476,47 @@ describe("/products/:slug", () => {
     expect(html).toContain("<details");
     expect(text(html)).toContain("120 × 180 cm 3′11″ × 5′11″ Rectangle");
     expect(text(html)).toContain("200 × 300 cm 6′7″ × 9′10″ Rectangle");
+  });
+
+  it("says when only a few are left, never how many, and says nothing otherwise", () => {
+    const few = structuredClone(weave);
+    for (const variant of few.product.variants) variant.lowStock = true;
+    expect(availability(render(Product, "/products/synthetic-plain-weave", few))).toContain(
+      "only a few left",
+    );
+    expect(availability(render(Product, "/products/synthetic-plain-weave", weave))).not.toContain(
+      "few left",
+    );
+  });
+
+  it("shows up to four pieces from the same collection, when it could be read", () => {
+    const [card] = products;
+    if (card === undefined) throw new Error("no fixture products");
+    const html = render(Product, "/products/synthetic-plain-weave", {
+      ...weave,
+      related: { slug: "synthetic-monsoon-edit", name: "Monsoon Edit", products: [card] },
+    });
+    expect(text(html)).toContain("From Monsoon Edit");
+    expect(html).toContain(`href="${card.href}"`);
+    expect(render(Product, "/products/synthetic-plain-weave", weave)).not.toContain(
+      "related-heading",
+    );
+  });
+
+  it("marks a demonstration piece once, in words, and offers it to nobody", () => {
+    const demo = { ...weave, product: { ...weave.product, slug: "demo-tide-rug" } };
+    const html = render(Product, "/products/demo-tide-rug", demo);
+    expect(html.match(/data-testid="demonstration-notice"/g)).toHaveLength(1);
+    expect(text(html)).toContain("nothing here is stocked or for sale");
+    const meta = productMeta({
+      matches: [{ id: "root", loaderData: { origin: "https://studio.test" } }],
+      loaderData: demo,
+    } as unknown as Parameters<typeof productMeta>[0]);
+    expect(meta).toContainEqual({ name: "robots", content: "noindex, follow" });
+    expect(JSON.stringify(meta)).not.toContain('"@type":"Product"');
+    expect(render(Product, "/products/synthetic-plain-weave", weave)).not.toContain(
+      "demonstration-notice",
+    );
   });
 
   it("links to the collections the product belongs to", () => {

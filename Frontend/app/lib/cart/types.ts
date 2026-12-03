@@ -35,7 +35,7 @@ export interface Bag {
   subtotalText: string;
   /** True when a line cannot be bought as it stands. */
   hasIssues: boolean;
-  /** True when a thumbnail is licensed example imagery rather than a photograph of the product. */
+  /** True when the bag holds demonstration pieces, or a thumbnail is example imagery. */
   demonstration: boolean;
 }
 

@@ -355,7 +355,7 @@ function facetQuery(criteria: SearchCriteria): SQL {
   // Distinct (product, value) pairs first, then a plain count: hash aggregation
   // instead of a sort per group.
   const perVariant = (facet: string, value: SQL, own: keyof VariantConditions): SQL => sql`
-    SELECT ${facet}::text, value, NULL::text, count(*)::integer
+    SELECT ${facet}::text, value, NULL::text, count(*)::integer, NULL::integer
     FROM (SELECT DISTINCT b.product_id, ${value} AS value FROM base b
           WHERE b.f_product AND ${variants(own)}) pairs
     GROUP BY value`;
@@ -393,39 +393,40 @@ function facetQuery(criteria: SearchCriteria): SQL {
         SELECT b.product_id, bool_or(${variants()}) AS any_variant FROM base b GROUP BY b.product_id
       ) matched USING (product_id)
     )
-    SELECT 'total'::text AS facet, NULL::text AS value, NULL::text AS label, count(*)::integer AS count
+    SELECT 'total'::text AS facet, NULL::text AS value, NULL::text AS label, count(*)::integer AS count,
+           NULL::integer AS position
     FROM prod WHERE prod.any_variant AND ${products()}
     UNION ALL ${perVariant("color", sql`b.color`, "color")}
     UNION ALL ${perVariant("shape", sql`b.shape`, "shape")}
     UNION ALL ${perVariant("availability", sql`b.availability`, "availability")}
     UNION ALL ${perVariant("size", sql`b.width_mm || 'x' || b.length_mm`, "size")}
     UNION ALL
-    SELECT 'price', min(b.price_paise)::text, max(b.price_paise)::text, count(DISTINCT b.product_id)::integer
+    SELECT 'price', min(b.price_paise)::text, max(b.price_paise)::text, count(DISTINCT b.product_id)::integer, NULL::integer
     FROM base b
     WHERE b.f_product AND ${variants("price")}
     UNION ALL
-    SELECT 'material', m.slug, m.name, count(*)::integer
+    SELECT 'material', m.slug, m.name, count(*)::integer, NULL::integer
     FROM prod JOIN product_materials pm ON pm.product_id = prod.product_id
               JOIN materials m ON m.id = pm.material_id
     WHERE prod.any_variant AND ${products("material")}
     GROUP BY m.slug, m.name
     UNION ALL
-    SELECT 'construction', prod.construction, NULL, count(*)::integer
+    SELECT 'construction', prod.construction, NULL, count(*)::integer, NULL::integer
     FROM prod
     WHERE prod.construction IS NOT NULL AND prod.any_variant AND ${products("construction")}
     GROUP BY prod.construction
     UNION ALL
-    SELECT 'collection', c.slug, c.name, count(*)::integer
+    SELECT 'collection', c.slug, c.name, count(*)::integer, c.position
     FROM prod JOIN product_collections pc ON pc.product_id = prod.product_id
               JOIN collections c ON c.id = pc.collection_id AND c.status = 'published'
     WHERE prod.any_variant AND ${products("collection")}
-    GROUP BY c.slug, c.name
+    GROUP BY c.slug, c.name, c.position
     UNION ALL
-    SELECT 'category', a.slug, a.name, count(DISTINCT prod.product_id)::integer
+    SELECT 'category', a.slug, a.name, count(DISTINCT prod.product_id)::integer, a.position
     FROM prod JOIN category_tree t ON t.descendant = prod.category_id
               JOIN categories a ON a.id = t.ancestor
     WHERE prod.any_variant AND ${products("category")}
-    GROUP BY a.slug, a.name`;
+    GROUP BY a.slug, a.name, a.position`;
 }
 
 function toFacets(rows: Row[]): FacetsRecord {
@@ -450,6 +451,7 @@ function toFacets(rows: Row[]): FacetsRecord {
     shape: facets.shapes,
     availability: facets.availability,
   } as const;
+  const positions = new Map<string, number>();
 
   for (const row of rows) {
     const facet = String(row.facet);
@@ -469,12 +471,18 @@ function toFacets(rows: Row[]): FacetsRecord {
       }
     } else if (value !== null && facet in lists) {
       lists[facet as keyof typeof lists].push({ value, label, count });
+      // Categories and collections keep the order the catalogue gives them.
+      if (row.position !== null) positions.set(`${facet}:${value}`, Number(row.position));
     }
   }
 
   const byLabel = (a: FacetValueRecord, b: FacetValueRecord): number =>
     (a.label ?? a.value).localeCompare(b.label ?? b.value, "en");
-  for (const values of Object.values(lists)) values.sort(byLabel);
+  for (const [facet, values] of Object.entries(lists)) {
+    const position = (item: FacetValueRecord): number =>
+      positions.get(`${facet}:${item.value}`) ?? 0;
+    values.sort((a, b) => position(a) - position(b) || byLabel(a, b));
+  }
   // Smallest first, as a customer reads a size chart.
   facets.sizes.sort(
     (a, b) =>

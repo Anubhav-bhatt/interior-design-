@@ -13,8 +13,10 @@
     "media:fetch": "node scripts/media.ts fetch",
     "media:import": "node scripts/media.ts import",
     "media:checklist": "node scripts/media.ts checklist",
+    "media:renders": "node scripts/media.ts renders",
     "media:build": "node scripts/media.ts build",
     "media:verify": "node scripts/media.ts verify",
+    "demo:site": "node scripts/demo.ts",
     "business:checklist": "node scripts/business-checklist.ts"
   },
   "dependencies": {

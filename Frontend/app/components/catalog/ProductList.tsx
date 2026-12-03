@@ -90,7 +90,7 @@ export function ProductList({ products, nextHref, fromStart, startHref, path }: 
 
       <ul
         ref={list}
-        className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-4 md:grid-cols-3 md:gap-x-6 md:gap-y-10 xl:grid-cols-4 xl:gap-x-8 xl:gap-y-12"
+        className="grid grid-cols-2 gap-x-3 gap-y-10 sm:gap-x-5 md:grid-cols-3 md:gap-x-8 md:gap-y-16 xl:gap-x-12 xl:gap-y-20"
       >
         {products.map((product, index) => (
           <li key={product.id}>

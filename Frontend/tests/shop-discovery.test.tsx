@@ -68,7 +68,7 @@ describe("/shop discovery, server-rendered", () => {
   it("renders a compact toolbar: count, Filter and Sort, with the drawer behind Filter", () => {
     const html = render("/shop", data("/shop"));
 
-    expect(text(html)).toContain("5 rugs");
+    expect(text(html)).toContain("5 pieces");
     expect(html).toMatch(/<button[^>]*popoverTarget="shop-filters"/i);
     expect(html).toMatch(
       /id="shop-filters"[^>]*popover="auto"|popover="auto"[^>]*id="shop-filters"/,
@@ -130,9 +130,9 @@ describe("/shop discovery, server-rendered", () => {
     const searched = render("/shop?q=zzz", data("/shop?q=zzz", { products: [] }));
     const empty = render("/shop", data("/shop", { products: [] }));
 
-    expect(text(filtered)).toContain("No rugs match these filters.");
+    expect(text(filtered)).toContain("No pieces match these filters.");
     expect(text(filtered)).toContain("Clear all filters");
-    expect(text(searched)).toContain("No rugs match “zzz”.");
+    expect(text(searched)).toContain("No pieces match “zzz”.");
     expect(text(empty)).toContain("The collection is being prepared.");
     expect(empty).not.toContain("shop-filters");
   });

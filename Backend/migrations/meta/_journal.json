@@ -92,6 +92,20 @@
       "when": 1795007399985,
       "tag": "0012_enquiry_outbox_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796194699561,
+      "tag": "0013_consultation_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796194699999,
+      "tag": "0014_consultation_grants",
+      "breakpoints": true
     }
   ]
 }

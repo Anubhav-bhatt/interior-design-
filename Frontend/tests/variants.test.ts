@@ -20,6 +20,7 @@ function variant(overrides: Partial<Variant> & { sku: string }): Variant {
     lengthMm: 2300,
     price: { currency: "INR", amountPaise: 100_000 },
     availability: "in_stock",
+    lowStock: false,
     ...overrides,
   };
 }

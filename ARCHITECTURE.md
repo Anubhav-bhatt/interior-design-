@@ -5,12 +5,14 @@
 The website of an interior architecture and design studio (since Phase 08), with a secondary shop. A **modular monolith** in one repository with two applications:
 
 ```
-Browser ──► Gateway (production) / Vite dev server (development)
-              ├── /        ──► Frontend  (React Router SSR, Node)
-              └── /api/*   ──► Backend   (Express, Node) ──► PostgreSQL
+Browser ──► Host's edge (production) / Vite dev server (development)
+              └──► Frontend  (React Router SSR, Node) ──► Backend  (Express, Node) ──► PostgreSQL
+                                        Scheduled commands (owner role) ──────────────► PostgreSQL
 ```
 
-There are no microservices, queues or caches. Redis will not be added until a measured requirement justifies it; background jobs will start on PostgreSQL.
+Browsers never call the API: every page and form goes through the storefront's server, so the API can stay private in production. (The Vite dev server also proxies `/api`, for convenience.)
+
+There are no microservices, queues or caches. Redis will not be added until a measured requirement justifies it; background jobs run on PostgreSQL (see "Scheduled jobs").
 
 ## Responsibilities
 
@@ -33,7 +35,7 @@ The frontend never connects to the database and never computes an authoritative 
 - **Fonts** are self-hosted from `@fontsource-variable` and bundled by Vite. No third-party origins are contacted.
 - **Client JavaScript** is limited to React and React Router's runtime. Interactions prefer platform features; the mobile menu is a native `popover` and works without JavaScript. Motion is CSS plus two IntersectionObservers (header state, scroll reveals) and the View Transitions API; no animation library is loaded.
 - **Before first paint** an inline script in `<head>` adds `js` to `<html>`. Only then does the homepage header lie transparently over the photograph; without JavaScript the header is solid.
-- `@react-router/node` and `isbot` are required by React Router's built-in server entry and are not imported by application code.
+- **`app/entry.server.tsx`** (Phase 10) is React Router's default server entry with two additions: it validates the configuration when the server starts, and it sets the security headers (see "Storefront security headers"). It uses `@react-router/node` and `isbot`.
 
 ### Pages
 
@@ -46,9 +48,9 @@ The site is an interior architecture and design studio (Phase 08); the shop is a
 | `/projects/:slug`    | none                                       | A project (currently a concept study): cover, facts, spreads, next project; 404 when unknown or unpublished |
 | `/expertise`         | none                                       | Four disciplines, each with an enquiry path; draft-marked                                                   |
 | `/studio`            | none                                       | Introduction, principles, process; draft-marked; no team or credentials                                     |
-| `/contact`           | none; the action calls `POST /enquiries`   | Project enquiry form; works without JavaScript                                                              |
+| `/contact`           | none; the action calls `POST /enquiries`   | One consultation request form; `?interest=studio` or `visit` preselects; works without JavaScript           |
 | `/shop`              | `GET /products?limit=24[&cursor]`          | Product grid, "Load more"                                                                                   |
-| `/collections`       | `GET /collections?limit=24[&cursor]`       | Editorial list; typographic, since collections have no imagery yet                                          |
+| `/collections`       | `GET /collections?limit=24[&cursor]`       | Staggered covers: each collection's first product with an image                                             |
 | `/collections/:slug` | `GET /collections/:slug?limit=24[&cursor]` | Collection heading and its product grid, "Load more"                                                        |
 | `/products/:slug`    | `GET /products/:slug`                      | Gallery, variant selection, Add to bag, specifications, size guide                                          |
 | `/cart`              | `GET /cart` (only with a session or bag)   | The shopping bag; private (Phase 07)                                                                        |
@@ -123,12 +125,22 @@ How the rest of the site uses it:
    - "wait an hour" on 429;
    - "could not be sent, nothing was stored" on anything else.
 
-Fields:
+Fields (Phase 11A; `lib/enquiry/form.ts`):
 
-- **Required:** name, email, kind of space, location, message, consent.
-- **Optional:** timing, an approximate budget in the sender's own words and currency, and the preferred reply (email, or phone). A phone number is required only for a phone reply.
+- **Required:** name, email, at least one interest, project location, consent.
+- **Optional:** phone, the project in the sender's words and, in a closed `<details>`, budget, property size and preferred date.
 
-The confirmation promises no reply time unless the studio has confirmed one in the profile, and never claims an email was sent. Nothing in an enquiry is logged by the storefront. The page works without JavaScript; with it, focus moves to the confirmation or to the list of problems.
+One form, five interests, the same table. The interests decide the request:
+
+| Chosen              | `requestType`         |
+| ------------------- | --------------------- |
+| Property/site visit | `site_visit`          |
+| Studio consultation | `studio_appointment`  |
+| Neither             | `design_consultation` |
+
+A visit and a studio consultation together are refused with one sentence, since a request is for one meeting. `projectType` is `residential` only when residential is chosen without commercial, otherwise `other`: the form does not ask which kind of commercial space.
+
+A preferred date is a preference. Nothing is booked, no availability is shown, and the confirmation says that no appointment has been made. It never claims an email was sent. Nothing in a request is logged by the storefront. The page works without JavaScript; with it, focus moves to the confirmation or to the first problem.
 
 ### Legal pages (Phase 09)
 
@@ -216,12 +228,15 @@ The catalogue stores a storage key per image (for example `products/plain-weave/
 
   Images outside the manifest are treated as owned photography.
 
+- **Computer-generated pieces (Phase 11A).** `Frontend/media/renders.json` lists the demonstration shop's own images (`demo/pieces/…`), with their provenance. Their alt text always begins "Computer-generated demonstration image:". Pages that show a `demo-` product carry one notice, are `noindex`, emit no Product structured data and stay out of the sitemap.
 - **Pipeline.** `Frontend/scripts/media.ts` fetches or imports originals, builds derivatives and verifies them against the manifest. Every original is checked against the SHA-1 Commons publishes, however it arrived: `fetch` downloads only from Wikimedia's upload host; `import` accepts files a person (or an authorised alternate source, such as the Internet Archive in Phase 08.1) saved into `media/import/`, only if they are byte-identical, and records where they came from separately from the licence source. Product and demonstration images are 4:5 crops; editorial photographs keep their own proportions (`crop.aspect: null`) and add named alternate crops where a layout needs them (`<stem>.<name>.w<width>.<format>`, for example a 4:5 `portrait` or the 3:4 `tall` phone hero). Formats: AVIF and WebP at the layout widths (per-asset limits; product zoom files stay WebP-only), one JPEG fallback; metadata removed. The test suite fails if any served image is missing, altered or unlisted. Details: `Frontend/media/README.md`.
 - **Editorial images** (every photograph on the studio's pages) are resolved by their route's loader from the manifest, through the same resolver, by `lib/studio/photos.server.ts`, which accepts only the `editorial` category. A crop's credit is that of the photograph it was cut from. They are never stored in `product_media`.
 
 ### SEO
 
-- Every page sets a server-rendered title, description, one canonical URL and Open Graph basics (`lib/seo.ts`). The canonical origin is `SITE_URL` when set, otherwise the request's origin.
+- Every page sets a server-rendered title, description, one canonical URL and Open Graph basics (`lib/seo.ts`). The canonical origin is `SITE_URL`: required in production, where a `Host` header must never decide it. In development it defaults to the request's origin.
+- **`/sitemap.xml`** (Phase 10): the studio's pages and every published project; the legal pages only once approved; the shop, its collections and products only when real products are published (synthetic fixtures never count). If the API cannot be reached, the sitemap still answers with the studio's pages, and is not cached.
+- **`/robots.txt`** (Phase 10): names the sitemap and excludes only `/search-suggestions`. Drafts and private pages rely on `noindex`, which a crawler can only see if it may fetch the page.
 - Canonical URLs omit `?variant` and `?cursor`; cursor pages are `noindex, follow`.
 - **Discovery URLs (Phase 05).** `/shop` alone is the one indexable listing. Any search, filter, sort or cursor makes it a view, not a page: `noindex, follow` with `/shop` as canonical. Crawlers still reach every product through ordinary links, and thousands of filter combinations never become index entries. Collection pages remain indexable, in their curated order.
 - Product and collection pages emit `BreadcrumbList` structured data matching the visible breadcrumb. Product pages emit `Product` data limited to name, description, URL, real images and an INR `AggregateOffer` (price range, offer count, and stock state only when in stock or sold out). There is no brand, rating, review, shipping or origin data, because none is verified.
@@ -877,7 +892,8 @@ All limits block for a period, never permanently, so they cannot lock an owner o
 **Client address and proxies:**
 
 - `TRUST_PROXY` (default 0) sets how many proxies' `X-Forwarded-For` the API trusts. With 0, the header is ignored, and per-client limits are off, because every request arrives from the storefront server and sharing one bucket would let an attacker lock everyone out.
-- In production, put per-client limits at the gateway too, which is the only layer that sees every visitor's address.
+- The storefront does not forward the visitor's address, so **leave it at 0 in production**: trusting a proxy would count every visitor as one client.
+- In production, put per-client limits at the gateway, which is the only layer that sees every visitor's address.
 
 ### Cross-site request forgery
 
@@ -1040,15 +1056,17 @@ An email provider outage can therefore delay a notification but never lose or re
 | `enquiries`             | Name, email, kind of space, location (required from Phase 09), timing, budget, preferred contact and phone (optional), message, the time consent was given, status (`new`/`read`/`archived`), `submission_id` (unique) and the derived `reference` | No IP address, user agent or other device data              |
 | `enquiry_notifications` | One row per enquiry and kind: status (`pending`/`sent`/`failed`), attempts, next attempt, last error class, sent time                                                                                                                              | No enquiry content; the runtime role has no privilege on it |
 
-- **Checks:** name 1–120 characters; an email-shaped address up to 254; location up to 120; message 20–4,000.
+- **Checks:** name 1–120 characters; an email-shaped address up to 254; location up to 120; message up to 4,000, and at least 20 for a project enquiry; a preferred time only with a date; at most six services.
 - **Enums:** `enquiry_project_type` (`residential`, `hospitality`, `workplace`, `retail`, `other`), `enquiry_timeline` (`undecided`, `within_3_months`, `3_to_6_months`, `6_to_12_months`, `over_12_months`), `enquiry_status`.
 - **Index:** `(status, created_at)`, for reading new enquiries in order.
 - **Migrations:**
   - `0009_studio_enquiries` (generated, additive only);
   - `0010_enquiry_rules` (hand-written: the `updated_at` trigger and the grant);
   - `0011_studio_enquiry_lifecycle` (generated, additive: new columns with defaults, the outbox table);
-  - `0012_enquiry_outbox_rules` (hand-written: the outbox trigger, its `SECURITY DEFINER` function with a fixed `search_path`, and the grants).
-- **Runtime role:** `INSERT` on the eleven columns the API writes, and nothing else: no `SELECT`, `UPDATE` or `DELETE`, and nothing at all on the outbox. A compromised API process cannot list or alter the people who wrote to the studio. Hence:
+  - `0012_enquiry_outbox_rules` (hand-written: the outbox trigger, its `SECURITY DEFINER` function with a fixed `search_path`, and the grants);
+  - `0013_consultation_requests` (Phase 11A: request type, services, property size, preferred date and time, and their checks; `message` becomes optional for consultations, so its length check is replaced; nothing is deleted or rewritten);
+  - `0014_consultation_grants` (hand-written: `INSERT` on the new columns).
+- **Runtime role:** `INSERT` on the columns the API writes, and nothing else: no `SELECT`, `UPDATE` or `DELETE`, and nothing at all on the outbox. A compromised API process cannot list or alter the people who wrote to the studio. Hence:
   - the repository inserts without `RETURNING`;
   - a repeated form is absorbed with a target-less `ON CONFLICT DO NOTHING`, since a conflict target would need `SELECT` on its column;
   - `submission_id` is the table's only unique column besides the generated key, so that clause can only mean "already stored". The `reference` is indexed but deliberately not unique, so a clash in its ten hex digits can never drop an enquiry; the operator command shows every match.
@@ -1056,9 +1074,9 @@ An email provider outage can therefore delay a notification but never lose or re
 
 ### API
 
-| Method and path   | Body                                                                                                                                    | Success                                                                                                                       |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `POST /enquiries` | `{ submissionId, name, email, projectType, location, timeline?, budget?, preferredContact?, phone?, message, consent: true, website? }` | 201 `{ "data": { "received": true, "reference": "E-…" } }`; 200 with the same body when that submission ID was already stored |
+| Method and path   | Body                                                                                                                                                                                                             | Success                                                                                                                       |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `POST /enquiries` | `{ submissionId, name, email, requestType?, projectType, location, services?, propertySize?, preferredDate?, preferredTime?, timeline?, budget?, preferredContact?, phone?, message?, consent: true, website? }` | 201 `{ "data": { "received": true, "reference": "E-…" } }`; 200 with the same body when that submission ID was already stored |
 
 - **Validation:** strict (unknown fields are a 400); text is trimmed and control characters removed; messages with more than three links are refused. Error messages are written for the person filling in the form, and the storefront shows them beside each field.
 - **Automated submissions:** `website` is a field people never see (hidden from view and from assistive technology). A filled-in value is refused with a 400 and nothing is stored.
@@ -1073,13 +1091,15 @@ An email provider outage can therefore delay a notification but never lose or re
 - **Claiming:** each due notification is claimed with `FOR UPDATE SKIP LOCKED` and settled in its own transaction, so concurrent dispatchers never send the same one.
 - **Delivery:** at least once. The notification ID is passed as the message's idempotency key, for providers that support one.
 - **Failures:** recorded with the error's class only (never content), then retried after 1, 5, 15, 60, 180, 360, 720 and 1,440 minutes. After the eighth failure the row is `failed`; `retry-failed` re-queues it.
-- **Blocked states:** no `STUDIO_NOTIFICATION_EMAIL`, or no provider (`MAIL_TRANSPORT=disabled`, the production default). Nothing is attempted, nothing changes, and the command says why.
+- **Blocked states:** no `STUDIO_NOTIFICATION_EMAIL`; no provider (`MAIL_TRANSPORT=disabled`, the production default); a provider that refuses the key or the sender's domain; or its sending limit reached. Nothing is attempted or no attempt is counted, the row stays as it was, and the command says why.
+- **Transport (Phase 10):** `MAIL_TRANSPORT=resend` is built (`lib/mailer.ts`) and tested against a substitute server. It sends the notification ID as the `Idempotency-Key`. It is not activated: see LAUNCH.md, section 4.
+- **For a scheduler:** `notify` exits 1 when a notification failed for the last time, or when production cannot send. `status` prints counts only and exits 1 when one has failed or waited longer than `--max-age` minutes.
 - **Message:** plain text, everything the sender gave, with reply-to set to the sender. No tracking.
 - **Customer acknowledgements:** not sent. The studio has not approved them; adding one is a new `enquiry_notification_kind`.
 
 ### Operator command
 
-`npm run enquiries -- list|show|mark|export|notify|retry-failed` (`scripts/enquiries.ts`, functions in `modules/enquiry/enquiry.operator.ts`):
+`npm run enquiries -- list|show|mark|export|notify|retry-failed|status` (`scripts/enquiries.ts`, functions in `modules/enquiry/enquiry.operator.ts`):
 
 - **Role:** connects with `MIGRATION_DATABASE_URL` (or `DATABASE_URL`). A permission error explains that the runtime role cannot read enquiries by design.
 - **Production:** refused unless `--production` is passed.
@@ -1087,6 +1107,28 @@ An email provider outage can therefore delay a notification but never lose or re
 - **Exports:** CSV, mode 0600, never over an existing file or inside the repository, with spreadsheet formulas neutralised.
 
 There is no browser administration screen: no operator authorisation model exists, and customer accounts must not grant access to enquiries.
+
+## Scheduled jobs (Phase 10)
+
+Jobs are commands that end, run by the host's scheduler with the owner's role, never by the API or a URL. Commands, frequency and environment: LAUNCH.md, section 6.
+
+- **`enquiries:notify`** may overlap itself: each notification is claimed by one run.
+- **`auth:cleanup`** runs one at a time. `db/job-lock.ts` takes a PostgreSQL session advisory lock on its own connection, released when the job ends or its process dies. A second run says so and does nothing. The lock needs a direct connection: a pooler in transaction mode would hand the session to somebody else.
+- **`enquiries … status`** only reads counts.
+
+## Storefront security headers (Phase 10)
+
+Set by the storefront itself (`app/lib/security/headers.server.ts`, applied in `app/entry.server.tsx`), so they do not depend on a gateway:
+
+- **Content Security Policy**, in built servers only (Vite's development server needs inline scripts and a WebSocket). Scripts run only with the response's own random nonce, plus the hash of the one pre-paint script. Everything else comes from the site itself: no third parties, no framing, no plug-ins, and forms post only to the site. Inline styles are allowed, because React writes `style` attributes.
+- **Always:** `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`.
+- **HSTS** (one year, without subdomains) and `upgrade-insecure-requests` only in production with an https `SITE_URL`.
+- **A route's own stricter header is kept:** account pages keep `Referrer-Policy: same-origin`.
+- **Fonts stay files.** Vite would inline a small subset as a `data:` URL, which the policy refuses; `vite.config.ts` turns that off for fonts.
+- **Not covered:** files under `/assets` and `/images` are served by `react-router-serve` before React Router, without these headers. Add `nosniff` at the edge.
+- **A new external origin** (analytics, a CDN, Cloudinary) needs a deliberate change to the policy and to the privacy notice. `MEDIA_PROVIDER=cloudinary` adds Cloudinary's image origin, and nothing else, to `img-src` by itself.
+
+`GET /healthz` answers `ok` without touching the API or the database.
 
 ## Security principles
 
@@ -1116,7 +1158,7 @@ There is no browser administration screen: no operator authorisation model exist
 
 - **Rate limiting** is not implemented in the API. Every request reaches it from the storefront server, so the API cannot see real client addresses without trusted-proxy configuration. Per-client limits on `/shop` and `/search-suggestions` belong at the gateway or CDN in front of the storefront when it is deployed.
 
-Not yet in place, and owned by later phases: security headers and CSP for the frontend's HTML (to be set at the gateway or server entry), gateway-level rate limiting, an email delivery provider, multi-factor authentication, TLS configuration for database connections, and HTTP caching for catalogue responses and pages. CSRF protection and account rate limits exist since Phase 06.
+Not yet in place: gateway-level rate limiting, an activated email provider, multi-factor authentication, TLS configuration for database connections, and HTTP caching for catalogue responses and pages. CSRF protection and account rate limits exist since Phase 06; storefront security headers since Phase 10.
 
 ## Performance requirements
 
@@ -1150,6 +1192,7 @@ Standing rules: keep SSR on, add no client JavaScript without a reason, reserve 
 - **Tried and rejected:** removing the font preloads made FCP worse (2.6 s) without improving LCP.
 - **Applied throttling:** the same page measures LCP 2.3–2.4 s.
 - **Conclusion:** reaching 2.5 s under the simulation would need less framework JavaScript or a different hydration strategy. That is an architectural change, not a tuning one.
+- **Corrected in Phase 10:** that conclusion holds only for HTTP/1.1, which is all `react-router-serve` speaks. Over HTTP/2 and TLS, as any suitable host provides, the same build measures 98 and LCP 2.3 s under the same simulation. No optimisation was made against the local server's limit. Figures and remaining risks: LAUNCH.md, section 12.
 
 ## Future module boundaries
 

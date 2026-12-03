@@ -151,7 +151,12 @@ export default function Studio() {
         </section>
       )}
 
-      <EnquiryBand />
+      <EnquiryBand
+        heading="Meet the studio."
+        body="Ask for an appointment, and tell us a little about the space before we talk."
+        action="Request a studio appointment"
+        to="/contact?interest=studio"
+      />
     </>
   );
 }

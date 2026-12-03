@@ -76,7 +76,8 @@ export const ENQUIRY_FIELDS = [
   "the kind of space and where it is",
   "when you would like to begin, and an approximate budget, if you give them",
   "how you would prefer to be contacted, and a phone number if you give one",
-  "your message",
+  "what you asked for, the services it concerns, the size of the property and a date you would prefer, if you give them",
+  "your message, if you write one",
   "the time you agreed to the studio storing these details",
 ] as const;
 
@@ -110,7 +111,7 @@ export const privacyNotice: LegalDocument = {
         "Your enquiry is used only to reply to you about your project. It is not sold, not used for advertising, and you are not added to a mailing list.",
         `When it arrives, the studio is told about it by an email to the studio's own inbox, which contains the enquiry. That email is sent through ${provider}. Until an email service is set up, no such email is sent and the studio reads enquiries directly from its database.`,
         "The website's public interface cannot read enquiries back: the part of the system that receives them is only allowed to store them. They are read by the studio with a separate, restricted tool.",
-        "No record is kept of your network address or your device with an enquiry. To limit misuse, the website counts how many enquiries arrive from one email address, using a one-way code made from the address rather than the address itself. The counts cover one hour and are then cleared by a routine clean-up.",
+        "No record is kept of your network address or your device with an enquiry. To limit misuse, the website counts how many enquiries arrive from one email address, using a one-way code made from the address rather than the address itself. The counts cover one hour, and a routine clean-up deletes them once they are a day old.",
       ],
     },
     {

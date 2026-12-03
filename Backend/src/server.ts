@@ -8,7 +8,7 @@ import { createIdentityRepository } from "./db/repositories/identity.repository.
 import { createSearchRepository } from "./db/repositories/search.repository.ts";
 import { isOverPrivileged } from "./db/roles.ts";
 import { createLogger } from "./lib/logger.ts";
-import { createDisabledMailer, createOutboxMailer } from "./lib/mailer.ts";
+import { createMailer } from "./lib/mailer.ts";
 import { cartIdentityHooks } from "./modules/cart/cart.router.ts";
 import { createCartService } from "./modules/cart/cart.service.ts";
 import { createCatalogService } from "./modules/catalog/catalog.service.ts";
@@ -36,10 +36,7 @@ let shuttingDown = false;
 
 const cart = database === null ? null : createCartService(createCartRepository(database.orm));
 
-const mailer =
-  config.mail.transport === "outbox"
-    ? createOutboxMailer(config.mail.outboxDir)
-    : createDisabledMailer();
+const mailer = createMailer(config.mail.settings);
 if (config.mail.transport === "disabled") {
   logger.warn(
     "No email provider is configured: verification and password-reset emails cannot be sent",

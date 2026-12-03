@@ -123,11 +123,35 @@ describe("structured data", () => {
 describe("loadServerConfig", () => {
   it("has safe local defaults", () => {
     expect(loadServerConfig({})).toEqual({
+      production: false,
       catalogApiUrl: "http://127.0.0.1:3001",
       catalogApiTimeoutMs: 4_000,
       siteUrl: null,
       media: { provider: "local" },
     });
+  });
+
+  it("requires an https SITE_URL in production, so the Host header never decides URLs", () => {
+    expect(() => loadServerConfig({ NODE_ENV: "production" })).toThrow(
+      /SITE_URL: Required in production/,
+    );
+    expect(() =>
+      loadServerConfig({ NODE_ENV: "production", SITE_URL: "http://studio.example.com" }),
+    ).toThrow(/SITE_URL: Must use https in production/);
+    expect(() => loadServerConfig({ NODE_ENV: "production", SITE_URL: "not a url" })).toThrow(
+      /SITE_URL/,
+    );
+    const live = loadServerConfig({
+      NODE_ENV: "production",
+      SITE_URL: "https://studio.example.com/",
+    });
+    expect(live).toMatchObject({ production: true, siteUrl: "https://studio.example.com" });
+    // A production build previewed locally may use plain http on localhost only.
+    expect(
+      loadServerConfig({ NODE_ENV: "production", SITE_URL: "http://localhost:4173" }).siteUrl,
+    ).toBe("http://localhost:4173");
+    // Development keeps working without it.
+    expect(loadServerConfig({ NODE_ENV: "development" }).siteUrl).toBeNull();
   });
 
   it("reduces URLs to their origin", () => {

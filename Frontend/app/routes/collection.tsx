@@ -1,11 +1,13 @@
 import { Link, useLoaderData } from "react-router";
 
+import { DemonstrationNotice } from "~/components/catalog/DemonstrationNotice";
 import { EmptyState } from "~/components/catalog/EmptyState";
 import { PageHeader } from "~/components/catalog/PageHeader";
 import { ProductList } from "~/components/catalog/ProductList";
 import { Breadcrumbs } from "~/components/ui/Breadcrumbs";
 import { accumulate } from "~/lib/catalog/accumulate";
 import { catalogFor, readCursor } from "~/lib/catalog/client.server";
+import { isDemonstration } from "~/lib/catalog/demonstration";
 import { summarise } from "~/lib/catalog/format";
 import { failAsResponse, toCardModel } from "~/lib/catalog/loaders.server";
 import { priceFontPreload } from "~/lib/fonts";
@@ -56,11 +58,11 @@ export const meta: Route.MetaFunction = ({ loaderData, matches }) => {
       title: collection.name,
       description:
         collection.description === ""
-          ? `Rugs in the ${collection.name} collection.`
+          ? `Pieces in the ${collection.name} collection.`
           : summarise(collection.description),
       origin,
       path: `/collections/${collection.slug}`,
-      noIndex: cursor !== null,
+      noIndex: cursor !== null || isDemonstration(collection.slug),
     }),
     breadcrumbStructuredData(origin, crumbsFor(collection)),
   ];
@@ -96,7 +98,7 @@ export default function Collection() {
                 to="/shop"
                 className="font-medium text-espresso underline underline-offset-4 hover:text-oxblood"
               >
-                Browse all rugs
+                Browse the shop
               </Link>
             </p>
           </EmptyState>
@@ -111,6 +113,7 @@ export default function Collection() {
             path={`/collections/${collection.slug}`}
           />
         )}
+        {isDemonstration(collection.slug) ? <DemonstrationNotice className="mt-12" /> : null}
       </div>
     </>
   );

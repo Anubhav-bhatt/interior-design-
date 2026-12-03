@@ -1,11 +1,25 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgEnum, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  date,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  time,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 import { id, timestamps, timestamptz } from "./columns.ts";
 
 /*
  * Project enquiries sent from the studio's contact page (Phase 08, extended in
- * Phase 09).
+ * Phase 09), and consultation requests from the same page (Phase 11A).
+ * Both are rows here: one table, one outbox, one operator command. A preferred
+ * date is the sender's wish, never a booking: nothing in this system confirms
+ * an appointment.
  *
  * The API may only INSERT here (migrations 0010 and 0012): it cannot read,
  * change or delete an enquiry, so a compromised API process cannot list the
@@ -35,6 +49,35 @@ export const enquiryTimeline = pgEnum("enquiry_timeline", [
 
 /** How the sender would like the studio to reply (Phase 09). */
 export const enquiryContactMethod = pgEnum("enquiry_contact_method", ["email", "phone"]);
+
+/** What the sender asked for: a plain enquiry, or one of the ways to meet the studio (Phase 11A). */
+export const enquiryRequestType = pgEnum("enquiry_request_type", [
+  "project_enquiry",
+  "design_consultation",
+  "site_visit",
+  "studio_appointment",
+  "online_consultation",
+]);
+
+/** The help a consultation is about; one request may name several. */
+export const enquiryService = pgEnum("enquiry_service", [
+  "residential_design",
+  "commercial_design",
+  "renovation",
+  "interior_architecture",
+  "space_planning",
+  "furniture_lighting_styling",
+]);
+
+/** Roughly how large the property is, in square feet. */
+export const enquiryPropertySize = pgEnum("enquiry_property_size", [
+  "under_500",
+  "500_to_1000",
+  "1000_to_2000",
+  "2000_to_4000",
+  "over_4000",
+  "not_sure",
+]);
 
 /** Workflow for whoever reads the enquiries; the API always writes `new`. */
 export const enquiryStatus = pgEnum("enquiry_status", ["new", "read", "archived"]);
@@ -74,7 +117,20 @@ export const enquiries = pgTable(
     preferredContact: enquiryContactMethod("preferred_contact").notNull().default("email"),
     /** Only when given; required by the API when the preferred contact is a phone call. */
     phone: text("phone"),
-    message: text("message").notNull(),
+    /** What was asked for. Rows from before Phase 11A are project enquiries. */
+    requestType: enquiryRequestType("request_type").notNull().default("project_enquiry"),
+    /** The help asked for; empty for a project enquiry. */
+    services: enquiryService("services")
+      .array()
+      .notNull()
+      .default(sql`'{}'::enquiry_service[]`),
+    propertySize: enquiryPropertySize("property_size"),
+    /** When the sender would like to meet, in Indian Standard Time: a wish, not a booking. */
+    preferredDate: date("preferred_date", { mode: "string" }),
+    /** Null when any time that day suits. */
+    preferredTime: time("preferred_time", { precision: 0 }),
+    /** Required for a project enquiry; optional when asking for a consultation. */
+    message: text("message"),
     /** When the sender agreed to the studio storing these details to reply. */
     consentedAt: timestamptz("consented_at").notNull(),
     status: enquiryStatus("status").notNull().default("new"),
@@ -104,7 +160,20 @@ export const enquiries = pgTable(
       "enquiries_phone_when_preferred",
       sql`${t.preferredContact} <> 'phone' OR ${t.phone} IS NOT NULL`,
     ),
-    check("enquiries_message_length", sql`char_length(${t.message}) BETWEEN 20 AND 4000`),
+    check(
+      "enquiries_message_length",
+      sql`${t.message} IS NULL OR char_length(${t.message}) BETWEEN 1 AND 4000`,
+    ),
+    // coalesce, because a check that evaluates to NULL passes.
+    check(
+      "enquiries_message_when_enquiry",
+      sql`${t.requestType} <> 'project_enquiry' OR coalesce(char_length(${t.message}), 0) >= 20`,
+    ),
+    check("enquiries_services_count", sql`cardinality(${t.services}) <= 6`),
+    check(
+      "enquiries_time_needs_date",
+      sql`${t.preferredTime} IS NULL OR ${t.preferredDate} IS NOT NULL`,
+    ),
     index("enquiries_status_created_idx").on(t.status, t.createdAt),
   ],
 );

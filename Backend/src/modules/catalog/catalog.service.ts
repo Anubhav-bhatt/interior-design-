@@ -1,5 +1,6 @@
 import type {
   CatalogRepository,
+  CollectionRecord,
   ImageRecord,
   ProductSummaryRecord,
   VariantRecord,
@@ -85,6 +86,17 @@ function toVariant(record: VariantRecord): Variant {
     lengthMm: record.lengthMm,
     price: { currency: "INR", amountPaise: record.pricePaise },
     availability: availabilityOf(record.salesStatus === "active", record.hasStock),
+    lowStock: record.salesStatus === "active" && record.fewLeft,
+  };
+}
+
+function toCollection(record: CollectionRecord): CollectionSummary {
+  return {
+    id: record.id,
+    slug: record.slug,
+    name: record.name,
+    description: record.description,
+    coverImage: record.coverImage === null ? null : toImage(record.coverImage),
   };
 }
 
@@ -162,7 +174,7 @@ export function createCatalogService(repository: CatalogRepository): CatalogServ
       });
       const last = rows.at(-1);
       return {
-        data: rows.map(({ id, slug, name, description }) => ({ id, slug, name, description })),
+        data: rows.map(toCollection),
         page: pageInfo(
           limit,
           hasMore,
@@ -183,10 +195,7 @@ export function createCatalogService(repository: CatalogRepository): CatalogServ
       const last = products.rows.at(-1);
       return {
         data: {
-          id: collection.id,
-          slug: collection.slug,
-          name: collection.name,
-          description: collection.description,
+          ...toCollection(collection),
           products: products.rows.map(toSummary),
         },
         page: pageInfo(

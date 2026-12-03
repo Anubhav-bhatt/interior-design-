@@ -17,6 +17,9 @@ import {
 import { formatInr } from "~/lib/catalog/format";
 import type { Facets } from "~/lib/catalog/schemas.server";
 
+/** Sizes offered at once. */
+const MAX_SIZES = 16;
+
 export const FILTER_PANEL_ID = "shop-filters";
 
 interface Option {
@@ -150,7 +153,12 @@ export function FilterPanel({ path, state, facets, total }: FilterPanelProps) {
   const groups = LIST_FILTERS.map((key) => ({
     key,
     options: optionsFor(key, state, facets, names),
-  })).filter((group) => group.options.length > 0);
+  })).filter(
+    (group) =>
+      group.options.length > 0 &&
+      // A very long list of sizes helps nobody; it appears once a category has shortened it.
+      (group.options.length <= MAX_SIZES || group.key !== "size" || state.filters.size.length > 0),
+  );
   const price = facets.price;
 
   return (
@@ -273,7 +281,7 @@ export function FilterPanel({ path, state, facets, total }: FilterPanelProps) {
             type="submit"
             className="inline-flex h-11 items-center rounded-xs bg-espresso px-5 text-small font-medium text-porcelain transition-colors hover:bg-oxblood"
           >
-            {total === null ? "Show results" : `Show ${total} ${total === 1 ? "rug" : "rugs"}`}
+            {total === null ? "Show results" : `Show ${total} ${total === 1 ? "piece" : "pieces"}`}
           </button>
         </div>
       </Form>

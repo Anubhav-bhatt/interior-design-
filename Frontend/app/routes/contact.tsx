@@ -1,21 +1,36 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { data, Form, Link, useActionData, useLoaderData, useNavigation } from "react-router";
 
+import { ArrowIcon } from "~/components/icons/Icons";
 import { Credit, SectionLabel, TextAction } from "~/components/studio/Editorial";
 import { Picture } from "~/components/studio/Picture";
 import { assertSameOrigin, PRIVATE_HEADERS } from "~/lib/account/api.server";
 import { businessProfile, confirmed } from "~/lib/business/profile";
-import { readEnquiryForm, submitEnquiry, type EnquiryFields } from "~/lib/enquiry/api.server";
+import { submitEnquiry } from "~/lib/enquiry/api.server";
+import {
+  checkEnquiry,
+  dateInIndia,
+  INTERESTS,
+  interestsFrom,
+  MAX_DAYS_AHEAD,
+  PROPERTY_SIZES,
+  readEnquiryForm,
+  type EnquiryFields,
+} from "~/lib/enquiry/form";
 import { originFrom, pageMeta } from "~/lib/seo";
 import { photo } from "~/lib/studio/photos.server";
 
 import type { Route } from "./+types/contact";
 
-export function loader() {
+export function loader({ request }: Route.LoaderArgs) {
   return {
-    image: photo("studio/arched-window.jpg"),
+    image: photo("studio/double-doors-white-room.jpg"),
     /** One per form served: the same form sent twice (a double click, a resubmit) is stored once. */
     submissionId: crypto.randomUUID(),
+    /** Chosen on arrival, for links that ask for something in particular (?interest=visit). */
+    interests: interestsFrom(new URL(request.url).searchParams.getAll("interest")),
+    /** The dates the calendar offers, in India. None of them is known to be free. */
+    dates: { first: dateInIndia(1), last: dateInIndia(MAX_DAYS_AHEAD) },
     /** A reply-time promise, shown only if the studio has made one. */
     responseTime: confirmed(businessProfile.contact.responseTime),
   };
@@ -28,24 +43,22 @@ export function headers() {
 
 export const meta: Route.MetaFunction = ({ matches }) =>
   pageMeta({
-    title: "Discuss a project",
+    title: "Contact",
     description:
-      "Tell the studio about your space: what it is, where it is and what you hope it will become.",
+      "Tell the studio about your space and request a consultation, a studio appointment or a property visit.",
     origin: originFrom(matches),
     path: "/contact",
   });
 
+type Errors = Record<string, string>;
+
 type ActionResult =
-  | {
-      status: "received";
-      firstName: string;
-      reference: string | null;
-      preferredContact: "email" | "phone";
-    }
+  | { status: "received"; reference: string | null; askedToMeet: boolean }
   | {
       status: "invalid" | "limited" | "unavailable";
-      errors: Record<string, string>;
-      values: Omit<EnquiryFields, "website" | "consent"> & { consent: boolean };
+      errors: Errors;
+      /** What was typed, so a page without JavaScript can show it again (never the hidden field). */
+      values: Omit<EnquiryFields, "website">;
     };
 
 /**
@@ -55,434 +68,423 @@ type ActionResult =
  */
 export async function action({ request }: Route.ActionArgs) {
   assertSameOrigin(request);
-  const fields = readEnquiryForm(await request.formData());
-  const outcome = await submitEnquiry(request, fields);
-  // Returned so a page without JavaScript can show the form filled in again (never the hidden field).
-  // The submission ID travels back too: a retry after a failure sends the same form, so it
-  // can never be stored twice even if the first attempt was stored before the failure.
-  const values = {
-    submissionId: fields.submissionId,
-    name: fields.name,
-    email: fields.email,
-    projectType: fields.projectType,
-    location: fields.location,
-    timeline: fields.timeline,
-    budget: fields.budget,
-    preferredContact: fields.preferredContact,
-    phone: fields.phone,
-    message: fields.message,
-    consent: fields.consent,
-  };
+  const { website, ...values } = readEnquiryForm(await request.formData());
+  const fields = { ...values, website };
+  const refuse = (status: "invalid" | "limited" | "unavailable", errors: Errors, code: number) =>
+    // The submission ID travels back too: a retry after a failure sends the same form, so it
+    // can never be stored twice even if the first attempt was stored before the failure.
+    data<ActionResult>({ status, errors, values }, { status: code, headers: PRIVATE_HEADERS });
 
-  if (outcome.kind === "received") {
-    const firstName = fields.name.trim().split(/\s+/)[0] ?? "";
-    return data<ActionResult>(
-      {
-        status: "received",
-        firstName,
-        reference: outcome.reference,
-        preferredContact: fields.preferredContact === "phone" ? "phone" : "email",
-      },
-      { headers: PRIVATE_HEADERS },
-    );
+  const problems = checkEnquiry(fields);
+  if (Object.keys(problems).length > 0) return refuse("invalid", problems, 400);
+
+  const outcome = await submitEnquiry(request, fields);
+  switch (outcome.kind) {
+    case "received":
+      return data<ActionResult>(
+        {
+          status: "received",
+          reference: outcome.reference,
+          askedToMeet:
+            fields.interests.includes("studio") ||
+            fields.interests.includes("visit") ||
+            fields.preferredDate !== "",
+        },
+        { headers: PRIVATE_HEADERS },
+      );
+    case "invalid":
+      return refuse("invalid", outcome.errors, 400);
+    case "limited":
+      return refuse(
+        "limited",
+        {
+          form: "We have received several enquiries from this address recently. Please try again in an hour.",
+        },
+        429,
+      );
+    case "unavailable":
+      return refuse(
+        "unavailable",
+        {
+          form: "Your request could not be sent just now, and nothing was stored. Please try again in a few minutes.",
+        },
+        503,
+      );
   }
-  const errors =
-    outcome.kind === "invalid"
-      ? outcome.errors
-      : outcome.kind === "limited"
-        ? {
-            form: "We have received several enquiries from this address recently. Please try again in an hour.",
-          }
-        : {
-            form: "Your enquiry could not be sent just now, and nothing was stored. Please try again in a few minutes.",
-          };
-  return data<ActionResult>(
-    { status: outcome.kind, errors, values },
-    {
-      status: outcome.kind === "invalid" ? 400 : outcome.kind === "limited" ? 429 : 503,
-      headers: PRIVATE_HEADERS,
-    },
-  );
 }
 
-const PROJECT_TYPES = [
-  ["residential", "A home"],
-  ["hospitality", "Hospitality: a hotel, restaurant or bar"],
-  ["workplace", "A workplace"],
-  ["retail", "A shop or showroom"],
-  ["other", "Something else"],
-] as const;
-
-const TIMELINES = [
-  ["", "Not decided"],
-  ["within_3_months", "Within three months"],
-  ["3_to_6_months", "In three to six months"],
-  ["6_to_12_months", "In six to twelve months"],
-  ["over_12_months", "In more than a year"],
-] as const;
-
+/** The fields in the order the page asks, and where focus goes for each. */
 const LABELS: Record<string, string> = {
-  name: "Your name",
-  email: "Email",
-  projectType: "Kind of space",
-  location: "Where is it?",
-  timeline: "When would you like to begin?",
+  name: "Full name",
+  email: "Email address",
+  phone: "Phone number",
+  interests: "I’m interested in",
+  location: "Project location",
+  message: "Tell us about your project",
   budget: "Approximate budget",
-  preferredContact: "How should we reply?",
-  phone: "Phone",
-  message: "About the project",
+  propertySize: "Property size",
+  preferredDate: "Preferred consultation date",
   consent: "Agreement",
-  submissionId: "Form",
-  form: "Form",
 };
-
-const fieldClass =
-  "block w-full rounded-xs border border-line bg-gallery px-3.5 text-body text-graphite transition-colors placeholder:text-mist/70 focus:border-graphite focus:outline-none aria-invalid:border-alert";
+const inputId = (field: string): string =>
+  field === "interests" ? `enquiry-interest-${INTERESTS[0].value}` : `enquiry-${field}`;
 
 function Field({
-  id,
-  label,
+  name,
   optional = false,
   error,
   hint,
+  className = "",
   children,
 }: {
-  id: string;
-  label: string;
+  name: string;
   optional?: boolean;
-  error?: string | undefined;
+  error: string | undefined;
   hint?: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
-      <label htmlFor={id} className="block text-small font-medium text-graphite">
-        {label}
-        {optional ? <span className="font-regular text-mist"> (optional)</span> : null}
+    <div className={className}>
+      <label htmlFor={`enquiry-${name}`} className="block text-small text-mist">
+        {LABELS[name]}
+        {optional ? <span> (optional)</span> : null}
       </label>
       {children}
       {hint === undefined ? null : (
-        <p id={`${id}-hint`} className="text-label text-mist">
+        <p id={`enquiry-${name}-hint`} className="mt-2 text-label text-mist">
           {hint}
         </p>
       )}
-      {error === undefined ? null : (
-        <p id={`${id}-error`} className="text-label text-alert">
-          {error}
-        </p>
-      )}
+      <FieldError name={name} error={error} />
     </div>
   );
 }
 
+function FieldError({ name, error }: { name: string; error: string | undefined }) {
+  if (error === undefined) return null;
+  return (
+    <p id={`enquiry-${name}-error`} className="appear mt-2 text-label text-alert">
+      {error}
+    </p>
+  );
+}
+
 export default function Contact() {
-  const { image, submissionId, responseTime } = useLoaderData<typeof loader>();
+  const { image, submissionId, interests, dates, responseTime } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const navigation = useNavigation();
   const sending = navigation.state === "submitting" && navigation.formMethod === "POST";
+  const received = result?.status === "received" ? result : null;
+  const failed = result !== undefined && result.status !== "received" ? result : null;
+  const values = failed?.values;
+
+  const [errors, setErrors] = useState<Errors>(failed?.errors ?? {});
   const summaryRef = useRef<HTMLDivElement>(null);
   const receivedRef = useRef<HTMLHeadingElement>(null);
 
-  // Move focus to what changed: the confirmation, or the list of problems.
+  // A new answer from the server replaces what was shown, and takes the focus.
+  const [seen, setSeen] = useState(result);
+  if (result !== seen) {
+    setSeen(result);
+    setErrors(failed?.errors ?? {});
+  }
   useEffect(() => {
     if (result?.status === "received") receivedRef.current?.focus();
     else if (result !== undefined) summaryRef.current?.focus();
   }, [result]);
 
-  const failed = result !== undefined && result.status !== "received" ? result : null;
-  const errors = failed?.errors ?? {};
-  const values = failed?.values;
-  /** The hint and error lines that describe a field, by the ids Field gives them. */
-  const described = (field: string, hint = false): string | undefined => {
-    const ids = [
-      hint ? `enquiry-${field}-hint` : null,
-      errors[field] === undefined ? null : `enquiry-${field}-error`,
-    ].filter((value) => value !== null);
-    return ids.length === 0 ? undefined : ids.join(" ");
+  const describedBy = (field: string, hint = false): string | undefined =>
+    [
+      hint ? `enquiry-${field}-hint` : "",
+      errors[field] === undefined ? "" : `enquiry-${field}-error`,
+    ]
+      .filter((id) => id !== "")
+      .join(" ") || undefined;
+  /** The attributes every field shares. */
+  const control = (field: string, hint = false) => ({
+    id: `enquiry-${field}`,
+    name: field,
+    "aria-invalid": errors[field] === undefined ? undefined : true,
+    "aria-describedby": describedBy(field, hint),
+  });
+
+  /** Checks one field after somebody leaves it, and clears its message as soon as it is right. */
+  const recheck = (form: HTMLFormElement, field: string, onlyClear: boolean): void => {
+    const message = checkEnquiry(readEnquiryForm(new FormData(form)))[field as keyof EnquiryFields];
+    if (onlyClear && message !== undefined) return;
+    setErrors((current) => {
+      const others = Object.fromEntries(Object.entries(current).filter(([name]) => name !== field));
+      return message === undefined ? others : { ...others, [field]: message };
+    });
   };
 
   return (
-    <div className="shell-wide grid gap-x-12 gap-y-14 pt-14 pb-chapter md:grid-cols-12 md:pt-24">
-      <div className="space-y-8 md:col-span-4">
+    <div className="shell-wide grid gap-x-8 pt-12 pb-chapter md:grid-cols-12 md:pt-20 lg:grid-rows-[auto_1fr]">
+      <header className="md:col-span-6 md:self-end lg:col-span-5 lg:self-start">
         <SectionLabel>Contact</SectionLabel>
-        <h1 className="font-serif text-h1 font-light text-balance text-graphite">
-          Discuss a project
+        <h1 className="mt-6 max-w-[12ch] font-serif text-h2 font-light text-balance text-graphite md:mt-8">
+          Let’s create something extraordinary.
         </h1>
-        <p className="max-w-[34ch] text-lead text-graphite">
-          Tell us about the space, the people who will use it and what you hope it will feel like. A
-          few sentences are enough to begin.
+        <p className="mt-6 max-w-[34ch] text-lead text-mist md:mt-8">
+          Tell us about the space, and what you hope it will become.
         </p>
-        <figure className="max-w-72 pt-6 max-md:hidden">
-          <Picture photo={image} sizes="18rem" aspect="aspect-[4/5]" />
-          <figcaption className="mt-3">
-            <Credit photo={image} />
-          </figcaption>
-        </figure>
-      </div>
+      </header>
 
-      <div className="md:col-span-7 md:col-start-6">
-        {result?.status === "received" ? (
-          <section aria-labelledby="received-heading" className="border-t border-graphite pt-8">
+      {/* A shallow band across the screen on phones; a tall opening in the wall beside the form. */}
+      <figure className="-mx-gutter mt-12 md:col-span-5 md:col-start-8 md:mt-0 md:-mr-gutter md:ml-0 lg:col-span-5 lg:col-start-1 lg:mt-20 lg:mr-0 lg:-ml-gutter">
+        <Picture
+          photo={image}
+          sizes="(min-width: 64rem) 66vw, (min-width: 48rem) 72vw, 100vw"
+          load="eager"
+          aspect="aspect-[3/2] md:aspect-[4/5] lg:aspect-square"
+          focus="50% 60%"
+        />
+        <figcaption className="mt-3 px-gutter md:pl-0 lg:pl-gutter">
+          <Credit photo={image} />
+        </figcaption>
+      </figure>
+
+      <div className="mt-16 md:col-span-10 md:col-start-2 md:mt-24 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:pt-12">
+        {received !== null ? (
+          <section aria-labelledby="received-heading" className="appear">
             <h2
               id="received-heading"
               ref={receivedRef}
               tabIndex={-1}
-              className="font-serif text-h2 font-light text-graphite outline-none"
+              className="max-w-[14ch] font-serif text-h2 font-light text-balance text-graphite outline-none"
             >
-              {`Thank you${result.firstName === "" ? "" : `, ${result.firstName}`}.`}
+              Thank you for sharing your vision.
             </h2>
-            <p className="mt-5 max-w-prose text-lead text-graphite">
-              Your enquiry has been received.{" "}
-              {result.preferredContact === "phone"
-                ? "The studio will reply by phone, as you asked."
-                : "The studio will reply to the email address you gave."}
+            <p className="mt-8 max-w-[44ch] text-lead text-graphite">
+              Your request has been received.{" "}
+              {received.askedToMeet
+                ? "No appointment has been made yet: the studio will reply to agree one with you."
+                : "The studio will reply to you."}
               {responseTime === null ? null : ` ${responseTime}`}
             </p>
-            {result.reference === null ? null : (
-              <p className="mt-4 text-small text-mist" data-testid="enquiry-reference">
-                Reference <span className="font-medium text-graphite">{result.reference}</span>
-              </p>
+            {received.reference === null ? null : (
+              <dl className="mt-10 border-t border-line pt-5" data-testid="enquiry-reference">
+                <dt className="meta text-mist">Reference</dt>
+                <dd className="mt-2 text-lead text-graphite tabular-nums">{received.reference}</dd>
+              </dl>
             )}
-            <div className="mt-8 flex flex-wrap gap-x-8">
+            <div className="mt-10">
               <TextAction to="/projects">Explore projects</TextAction>
-              <Link
-                to="/contact"
-                className="inline-flex min-h-11 items-center text-small text-mist underline underline-offset-4 hover:text-graphite"
-              >
-                Send another enquiry
-              </Link>
             </div>
           </section>
         ) : (
-          <Form method="post" className="space-y-7 border-t border-graphite pt-8">
+          <Form
+            method="post"
+            // The browser's own validation until this page is running; then the same checks, in place.
+            ref={(form: HTMLFormElement | null) => {
+              if (form !== null) form.noValidate = true;
+            }}
+            className="contact-form space-y-10 lg:space-y-11"
+            onSubmit={(event) => {
+              if (sending) {
+                event.preventDefault();
+                return;
+              }
+              const form = event.currentTarget;
+              const problems = checkEnquiry(readEnquiryForm(new FormData(form))) as Errors;
+              setErrors(problems);
+              const [first] = Object.keys(LABELS).filter((field) => field in problems);
+              if (first === undefined) return;
+              event.preventDefault();
+              form
+                .querySelector<HTMLDetailsElement>(`details:has([name="${first}"])`)
+                ?.setAttribute("open", "");
+              document.getElementById(inputId(first))?.focus();
+            }}
+            onBlur={(event) => {
+              const { name, form, value } = event.target as unknown as HTMLInputElement;
+              // Nothing is said about a field that was only passed through.
+              if (form !== null && name in LABELS && value !== "" && name !== "interests")
+                recheck(form, name, false);
+            }}
+            onChange={(event) => {
+              const { name, form } = event.target as unknown as HTMLInputElement;
+              if (form !== null && errors[name] !== undefined) recheck(form, name, true);
+            }}
+          >
             {failed === null ? null : (
               <div
                 ref={summaryRef}
                 tabIndex={-1}
                 role="alert"
-                className="border-l-2 border-alert bg-gallery px-4 py-3 outline-none"
+                className="border-l border-alert pl-4 text-small text-alert outline-none"
                 data-testid="enquiry-problems"
               >
-                <p className="text-small font-medium text-graphite">
-                  {failed.status === "invalid"
-                    ? "Your enquiry has not been sent yet. Please check:"
-                    : (errors.form ?? "Your enquiry could not be sent.")}
-                </p>
                 {failed.status === "invalid" ? (
-                  <ul className="mt-2 space-y-1 text-small text-alert">
-                    {Object.entries(errors).map(([field, message]) => (
-                      <li key={field}>
-                        {field === "form" || field === "submissionId" ? (
-                          message
-                        ) : (
-                          <a href={`#enquiry-${field}`} className="underline underline-offset-2">
-                            {LABELS[field] ?? field}: {message}
-                          </a>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                  <>
+                    <p>Your request has not been sent yet. Please check:</p>
+                    <ul className="mt-2 space-y-1">
+                      {Object.entries(failed.errors).map(([field, message]) => (
+                        <li key={field}>
+                          {field in LABELS ? (
+                            <a href={`#${inputId(field)}`} className="underline underline-offset-2">
+                              {LABELS[field]}: {message}
+                            </a>
+                          ) : (
+                            message
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p>{failed.errors.form}</p>
+                )}
               </div>
             )}
 
-            <div className="grid gap-7 sm:grid-cols-2">
-              <Field id="enquiry-name" label={LABELS.name ?? "Name"} error={errors.name}>
+            <Field name="name" error={errors.name}>
+              <input
+                {...control("name")}
+                type="text"
+                autoComplete="name"
+                required
+                maxLength={120}
+                defaultValue={values?.name}
+                className="field-line"
+              />
+            </Field>
+
+            <div className="grid gap-x-8 gap-y-10 sm:grid-cols-2">
+              <Field name="email" error={errors.email}>
                 <input
-                  id="enquiry-name"
-                  name="name"
-                  type="text"
-                  autoComplete="name"
-                  required
-                  maxLength={120}
-                  defaultValue={values?.name}
-                  aria-invalid={errors.name === undefined ? undefined : true}
-                  aria-describedby={described("name")}
-                  className={`${fieldClass} h-12`}
-                />
-              </Field>
-              <Field id="enquiry-email" label={LABELS.email ?? "Email"} error={errors.email}>
-                <input
-                  id="enquiry-email"
-                  name="email"
+                  {...control("email")}
                   type="email"
                   autoComplete="email"
                   required
                   maxLength={254}
                   defaultValue={values?.email}
-                  aria-invalid={errors.email === undefined ? undefined : true}
-                  aria-describedby={described("email")}
-                  className={`${fieldClass} h-12`}
+                  className="field-line"
                 />
               </Field>
-            </div>
-
-            <div className="grid gap-7 sm:grid-cols-2">
-              <Field
-                id="enquiry-projectType"
-                label={LABELS.projectType ?? "Kind of space"}
-                error={errors.projectType}
-              >
-                <select
-                  id="enquiry-projectType"
-                  name="projectType"
-                  required
-                  defaultValue={values?.projectType ?? ""}
-                  aria-invalid={errors.projectType === undefined ? undefined : true}
-                  aria-describedby={described("projectType")}
-                  className={`${fieldClass} h-12`}
-                >
-                  <option value="" disabled>
-                    Choose one
-                  </option>
-                  {PROJECT_TYPES.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="enquiry-location"
-                label={LABELS.location ?? "Location"}
-                error={errors.location}
-                hint="A city or neighbourhood is enough."
-              >
+              <Field name="phone" optional error={errors.phone}>
                 <input
-                  id="enquiry-location"
-                  name="location"
-                  type="text"
-                  autoComplete="address-level2"
-                  required
-                  maxLength={120}
-                  defaultValue={values?.location}
-                  aria-invalid={errors.location === undefined ? undefined : true}
-                  aria-describedby={described("location", true)}
-                  className={`${fieldClass} h-12`}
-                />
-              </Field>
-            </div>
-
-            <div className="grid gap-7 sm:grid-cols-2">
-              <Field
-                id="enquiry-timeline"
-                label={LABELS.timeline ?? "Timing"}
-                optional
-                error={errors.timeline}
-              >
-                <select
-                  id="enquiry-timeline"
-                  name="timeline"
-                  defaultValue={values?.timeline ?? ""}
-                  aria-invalid={errors.timeline === undefined ? undefined : true}
-                  aria-describedby={described("timeline")}
-                  className={`${fieldClass} h-12`}
-                >
-                  {TIMELINES.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="enquiry-budget"
-                label={LABELS.budget ?? "Budget"}
-                optional
-                error={errors.budget}
-                hint="In your own words and currency."
-              >
-                <input
-                  id="enquiry-budget"
-                  name="budget"
-                  type="text"
-                  maxLength={80}
-                  defaultValue={values?.budget}
-                  aria-invalid={errors.budget === undefined ? undefined : true}
-                  aria-describedby={described("budget", true)}
-                  className={`${fieldClass} h-12`}
-                />
-              </Field>
-            </div>
-
-            <div className="grid gap-7 sm:grid-cols-2">
-              <fieldset className="space-y-2" aria-describedby={described("preferredContact")}>
-                <legend className="text-small font-medium text-graphite">
-                  {LABELS.preferredContact}
-                </legend>
-                <div className="flex h-12 items-center gap-6">
-                  {(
-                    [
-                      ["email", "Email"],
-                      ["phone", "Phone"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <label
-                      key={value}
-                      className="inline-flex min-h-11 items-center gap-2.5 text-body text-graphite"
-                    >
-                      <input
-                        id={value === "email" ? "enquiry-preferredContact" : undefined}
-                        type="radio"
-                        name="preferredContact"
-                        value={value}
-                        defaultChecked={(values?.preferredContact ?? "email") === value}
-                        className="size-5 accent-graphite"
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-                {errors.preferredContact === undefined ? null : (
-                  <p id="enquiry-preferredContact-error" className="text-label text-alert">
-                    {errors.preferredContact}
-                  </p>
-                )}
-              </fieldset>
-              <Field
-                id="enquiry-phone"
-                label={LABELS.phone ?? "Phone"}
-                optional
-                error={errors.phone}
-                hint="Needed only if you would like a call."
-              >
-                <input
-                  id="enquiry-phone"
-                  name="phone"
+                  {...control("phone")}
                   type="tel"
                   autoComplete="tel"
                   inputMode="tel"
                   maxLength={24}
                   defaultValue={values?.phone}
-                  aria-invalid={errors.phone === undefined ? undefined : true}
-                  aria-describedby={described("phone", true)}
-                  className={`${fieldClass} h-12`}
+                  className="field-line"
                 />
               </Field>
             </div>
 
-            <Field
-              id="enquiry-message"
-              label={LABELS.message ?? "Message"}
-              error={errors.message}
-              hint="What the space is, how it is used today and what should change. At least 20 characters."
-            >
-              <textarea
-                id="enquiry-message"
-                name="message"
+            <fieldset aria-describedby={describedBy("interests")}>
+              <legend className="text-small text-mist">{LABELS.interests}</legend>
+              <div className="mt-3 grid gap-x-8 sm:grid-cols-2">
+                {INTERESTS.map((interest) => (
+                  <label
+                    key={interest.value}
+                    className="group flex min-h-11 cursor-pointer items-center gap-3.5 text-body text-graphite"
+                  >
+                    <input
+                      id={`enquiry-interest-${interest.value}`}
+                      type="checkbox"
+                      name="interests"
+                      value={interest.value}
+                      defaultChecked={(values?.interests ?? interests).includes(interest.value)}
+                      className="tick"
+                    />
+                    <span className="transition-opacity duration-300 group-hover:opacity-65">
+                      {interest.label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <FieldError name="interests" error={errors.interests} />
+              <div className="meeting-note">
+                <p className="overflow-hidden text-label text-mist">
+                  <span className="block pt-3">
+                    This is a request, not a booking: the studio will reply to agree a date with
+                    you.
+                  </span>
+                </p>
+              </div>
+            </fieldset>
+
+            <Field name="location" error={errors.location}>
+              <input
+                {...control("location")}
+                type="text"
+                autoComplete="address-level2"
                 required
-                minLength={20}
-                maxLength={4000}
-                rows={7}
-                defaultValue={values?.message}
-                aria-invalid={errors.message === undefined ? undefined : true}
-                aria-describedby={described("message", true)}
-                className={`${fieldClass} min-h-44 py-3 leading-relaxed`}
+                maxLength={120}
+                defaultValue={values?.location}
+                className="field-line"
               />
             </Field>
 
-            <input type="hidden" name="submissionId" value={values?.submissionId ?? submissionId} />
+            <Field name="message" optional error={errors.message}>
+              <textarea
+                {...control("message")}
+                maxLength={4000}
+                rows={4}
+                defaultValue={values?.message}
+                className="field-line field-sizing-content min-h-28 resize-none leading-relaxed"
+              />
+            </Field>
 
+            <details
+              className="more"
+              open={
+                values !== undefined &&
+                (values.budget !== "" || values.propertySize !== "" || values.preferredDate !== "")
+              }
+            >
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-3 text-small text-graphite [&::-webkit-details-marker]:hidden">
+                <span aria-hidden="true" className="more-sign" />
+                <span className="link-draw">Add a budget, size or preferred date</span>
+              </summary>
+              <div className="grid gap-x-8 gap-y-10 pt-8 pb-1 sm:grid-cols-2">
+                <Field name="budget" error={errors.budget}>
+                  <input
+                    {...control("budget")}
+                    type="text"
+                    maxLength={80}
+                    defaultValue={values?.budget}
+                    className="field-line"
+                  />
+                </Field>
+                <Field name="propertySize" error={errors.propertySize}>
+                  <select
+                    {...control("propertySize")}
+                    defaultValue={values?.propertySize ?? ""}
+                    className="field-line"
+                  >
+                    <option value="">Not sure yet</option>
+                    {PROPERTY_SIZES.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field
+                  name="preferredDate"
+                  error={errors.preferredDate}
+                  hint="A preference only. The studio will confirm what is possible."
+                  className="sm:col-span-2"
+                >
+                  <input
+                    {...control("preferredDate", true)}
+                    type="date"
+                    min={dates.first}
+                    max={dates.last}
+                    defaultValue={values?.preferredDate}
+                    className="field-line sm:max-w-[calc(50%-1rem)]"
+                  />
+                </Field>
+              </div>
+            </details>
+
+            <input type="hidden" name="submissionId" value={values?.submissionId ?? submissionId} />
             {/* People never see this field; automated form fillers complete it. */}
             <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
               <label htmlFor="enquiry-website">Leave this field empty</label>
@@ -496,53 +498,40 @@ export default function Contact() {
               />
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-start gap-3">
+            <div>
+              <div className="flex items-start gap-3.5">
                 <input
-                  id="enquiry-consent"
-                  name="consent"
+                  {...control("consent")}
                   type="checkbox"
                   value="yes"
                   required
                   defaultChecked={values?.consent ?? false}
-                  aria-invalid={errors.consent === undefined ? undefined : true}
-                  aria-describedby={described("consent")}
-                  className="mt-1 size-5 shrink-0 accent-graphite"
+                  className="tick mt-1"
                 />
-                <label htmlFor="enquiry-consent" className="text-small text-graphite">
-                  I agree that the studio may store these details in order to reply to this enquiry.
-                </label>
-              </div>
-              {errors.consent === undefined ? null : (
-                <p id="enquiry-consent-error" className="pl-8 text-label text-alert">
-                  {errors.consent}
+                <p className="max-w-[48ch] text-small text-mist">
+                  <label htmlFor="enquiry-consent">
+                    I agree that the studio may keep these details to reply to me, and for nothing
+                    else.
+                  </label>{" "}
+                  <Link
+                    to="/privacy#enquiries"
+                    className="underline decoration-line underline-offset-[3px] transition-colors hover:text-graphite"
+                  >
+                    Privacy
+                  </Link>
                 </p>
-              )}
+              </div>
+              <FieldError name="consent" error={errors.consent} />
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-8 gap-y-4 pt-2">
-              <button
-                type="submit"
-                aria-busy={sending || undefined}
-                onClick={(event) => {
-                  // Ignore further presses while sending; keep focus where it is.
-                  if (sending) event.preventDefault();
-                }}
-                className="inline-flex h-12 items-center gap-3 bg-graphite px-7 text-small font-medium text-ivory transition-colors duration-300 hover:bg-olive"
-              >
-                {sending ? "Sending…" : "Send enquiry"}
-              </button>
-              <p className="max-w-[44ch] text-label text-mist" data-testid="enquiry-data-use">
-                Your enquiry is stored securely and used only to reply to you. It is not shared, and
-                you will not be added to a mailing list.{" "}
-                <Link
-                  to="/privacy#enquiries"
-                  className="underline decoration-line underline-offset-[3px] hover:text-graphite"
-                >
-                  How enquiries are handled
-                </Link>
-              </p>
-            </div>
+            <button
+              type="submit"
+              aria-busy={sending || undefined}
+              className="group/send inline-flex h-14 items-center justify-between gap-6 bg-graphite px-8 text-small font-medium text-ivory transition-colors duration-500 ease-quiet hover:bg-olive max-sm:w-full"
+            >
+              {sending ? "Sending" : "Request a Consultation"}
+              <ArrowIcon className="size-4 transition-transform duration-500 ease-cinema group-hover/send:translate-x-1.5" />
+            </button>
           </Form>
         )}
       </div>

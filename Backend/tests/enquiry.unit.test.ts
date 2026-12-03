@@ -7,7 +7,11 @@ import type { NewEnquiry } from "../src/db/repositories/enquiry.repository.ts";
 import type { ThrottleRule } from "../src/db/repositories/identity.repository.ts";
 import { RateLimitedError, ValidationError } from "../src/lib/errors.ts";
 import { createLogger } from "../src/lib/logger.ts";
-import { enquirySchema } from "../src/modules/enquiry/enquiry.schemas.ts";
+import {
+  dateInIndia,
+  enquirySchema,
+  MAX_DAYS_AHEAD,
+} from "../src/modules/enquiry/enquiry.schemas.ts";
 import { createEnquiryService, ENQUIRY_THROTTLES } from "../src/modules/enquiry/enquiry.service.ts";
 
 const SUBMISSION = "3f9a21c0-b4d2-4e6f-8a1b-2c3d4e5f6a7b";
@@ -99,6 +103,140 @@ describe("enquiry input", () => {
   });
 });
 
+const CONSULTATION = {
+  submissionId: SUBMISSION,
+  name: "Asha Rao",
+  email: "asha@example.in",
+  projectType: "residential",
+  location: "Pune",
+  requestType: "site_visit",
+  services: ["renovation", "residential_design"],
+  propertySize: "1000_to_2000",
+  preferredDate: dateInIndia(7),
+  preferredTime: "10:30",
+  consent: true,
+};
+
+describe("consultation request input", () => {
+  it("accepts a complete request, and needs no description", () => {
+    expect(enquirySchema.parse(CONSULTATION)).toMatchObject({
+      requestType: "site_visit",
+      // Kept in the order the studio lists its services, however they were ticked.
+      services: ["residential_design", "renovation"],
+      propertySize: "1000_to_2000",
+      preferredDate: CONSULTATION.preferredDate,
+      preferredTime: "10:30",
+      message: null,
+    });
+  });
+
+  it.each(["design_consultation", "site_visit", "studio_appointment", "online_consultation"])(
+    "accepts a %s",
+    (requestType) => {
+      expect(enquirySchema.safeParse({ ...CONSULTATION, requestType }).success).toBe(true);
+    },
+  );
+
+  it("needs only who, where and what is wanted: everything else may be left out", () => {
+    const { services, propertySize, preferredDate, preferredTime, ...least } = CONSULTATION;
+    expect([services, propertySize, preferredDate, preferredTime]).not.toContain(undefined);
+    expect(enquirySchema.parse(least)).toMatchObject({
+      services: [],
+      propertySize: null,
+      preferredDate: null,
+      preferredTime: null,
+      message: null,
+    });
+  });
+
+  it("treats an empty time and an empty description as not given", () => {
+    expect(
+      enquirySchema.parse({ ...CONSULTATION, preferredTime: "", message: "  " }),
+    ).toMatchObject({ preferredTime: null, message: null });
+  });
+
+  it("keeps each service once", () => {
+    expect(
+      enquirySchema.parse({ ...CONSULTATION, services: ["renovation", "renovation"] }).services,
+    ).toEqual(["renovation"]);
+  });
+
+  it.each([
+    ["requestType", { requestType: "booking" }, "Please choose what you would like to arrange."],
+    ["propertySize", { propertySize: "huge" }, "Please choose one of the sizes offered."],
+    ["preferredDate", { preferredDate: "" }, "Please choose a date to go with the time."],
+    ["preferredDate", { preferredDate: "2027-02-31" }, "Please choose a date from the calendar."],
+    ["preferredDate", { preferredDate: "soon" }, "Please choose a date from the calendar."],
+    [
+      "preferredDate",
+      { preferredDate: dateInIndia() },
+      "Please choose a date from tomorrow onwards.",
+    ],
+    [
+      "preferredDate",
+      { preferredDate: dateInIndia(MAX_DAYS_AHEAD + 1) },
+      "Please choose a date within the next year.",
+    ],
+    [
+      "preferredTime",
+      { preferredTime: "25:00" },
+      "Please enter a time like 10:30, or leave it empty.",
+    ],
+  ])("refuses an invalid %s with a message for the person", (path, change, message) => {
+    const result = enquirySchema.safeParse({ ...CONSULTATION, ...change });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.find((issue) => issue.path[0] === path)?.message).toBe(message);
+  });
+
+  it("refuses a service the studio does not offer", () => {
+    expect(enquirySchema.safeParse({ ...CONSULTATION, services: ["plumbing"] }).success).toBe(
+      false,
+    );
+  });
+
+  it("names every problem at once, whichever rule found it", () => {
+    const result = enquirySchema.safeParse({
+      ...CONSULTATION,
+      name: "",
+      preferredDate: "",
+      preferredContact: "phone",
+      consent: false,
+    });
+    expect(result.error?.issues.map((issue) => issue.path[0]).sort()).toEqual([
+      "consent",
+      "name",
+      "phone",
+      "preferredDate",
+    ]);
+  });
+
+  it("refuses appointment details on a plain enquiry", () => {
+    const result = enquirySchema.safeParse({
+      ...VALID,
+      services: ["renovation"],
+      propertySize: "under_500",
+      preferredDate: dateInIndia(3),
+    });
+    expect(result.error?.issues.map((issue) => issue.path[0]).sort()).toEqual([
+      "preferredDate",
+      "propertySize",
+      "services",
+    ]);
+  });
+
+  it("answers a body that is not an object without failing", () => {
+    for (const body of [null, "text", 3, []]) {
+      expect(enquirySchema.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it("counts days in India, wherever the server is", () => {
+    // 19:00 UTC on 3 December is 00:30 on 4 December in India.
+    expect(dateInIndia(0, Date.UTC(2026, 11, 3, 19))).toBe("2026-12-04");
+    expect(dateInIndia(1, Date.UTC(2026, 11, 3, 18))).toBe("2026-12-04");
+  });
+});
+
 function fakes(options: { blocked?: boolean; failInsert?: boolean } = {}) {
   const stored: NewEnquiry[] = [];
   const seen = new Set<string>();
@@ -145,6 +283,11 @@ describe("enquiry service", () => {
         preferredContact: "email",
         phone: null,
         message: VALID.message,
+        requestType: "project_enquiry",
+        services: [],
+        propertySize: null,
+        preferredDate: null,
+        preferredTime: null,
       },
     ]);
     expect(hits).toHaveLength(1);

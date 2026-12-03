@@ -205,7 +205,7 @@ describe("homepage (server-rendered)", () => {
 
   it("invites an enquiry", () => {
     expect(html).toContain('href="/contact"');
-    expect(html).toContain("Discuss a project");
+    expect(html).toContain("Request a consultation");
   });
 
   it("falls back to plain panels, never broken images, when a photograph is missing", () => {

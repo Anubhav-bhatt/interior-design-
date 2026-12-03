@@ -94,6 +94,19 @@ export default function ImageCredits() {
             </li>
           ))}
         </ol>
+        <section
+          aria-labelledby="generated-heading"
+          className="mt-6 max-w-prose space-y-2 border-t border-line pt-6"
+        >
+          <h2 id="generated-heading" className="font-serif text-heading text-espresso">
+            Demonstration pieces
+          </h2>
+          <p className="text-small text-muted">
+            Pictures of pieces in the demonstration shop are original computer-generated images made
+            for this project. They are not photographs, show no product that exists, and use no
+            third-party models, textures or photographs.
+          </p>
+        </section>
       </div>
     </>
   );

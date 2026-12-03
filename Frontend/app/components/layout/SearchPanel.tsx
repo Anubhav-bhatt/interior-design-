@@ -134,7 +134,7 @@ export function SearchPanel() {
         >
           <label className="flex h-12 flex-1 items-center gap-3 rounded-xs border border-line bg-paper px-3.5 focus-within:border-espresso">
             <SearchIcon className="size-5 shrink-0 text-muted" />
-            <span className="sr-only">Search rugs</span>
+            <span className="sr-only">Search the shop</span>
             <input
               ref={inputRef}
               type="search"
@@ -144,7 +144,7 @@ export function SearchPanel() {
               spellCheck={false}
               enterKeyHint="search"
               maxLength={MAX_QUERY_LENGTH}
-              placeholder="Search rugs by name, material or colour"
+              placeholder="Search by name or colour"
               value={value}
               onChange={(event) => {
                 setValue(event.target.value);
@@ -193,9 +193,9 @@ export function SearchPanel() {
           className="mt-3 grid gap-x-10 gap-y-4 pb-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"
         >
           {products.length > 0 ? (
-            <div role="group" aria-label="Rugs">
+            <div role="group" aria-label="Pieces">
               <p aria-hidden="true" className="mb-1 text-label text-muted">
-                Rugs
+                Pieces
               </p>
               {/* role="none": the options belong to the group, not to a list in between. */}
               <ul role="none" className="divide-y divide-line">

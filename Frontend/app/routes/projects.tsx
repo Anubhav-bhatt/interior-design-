@@ -1,6 +1,6 @@
 import { Link, useLoaderData } from "react-router";
 
-import { ConceptNotice, SectionLabel } from "~/components/studio/Editorial";
+import { ConceptNotice, EnquiryBand, SectionLabel } from "~/components/studio/Editorial";
 import { gridCell } from "~/components/studio/grid";
 import { ProjectCard } from "~/components/studio/ProjectCard";
 import { VIEW_TRANSITION } from "~/components/studio/transitions";
@@ -121,6 +121,13 @@ export default function Projects() {
           </ul>
         )}
       </section>
+
+      <EnquiryBand
+        heading="How a project is made."
+        body="Interior architecture, interior design, space planning, and the furniture, light and objects that finish a room."
+        action="Explore expertise"
+        to="/expertise"
+      />
     </>
   );
 }

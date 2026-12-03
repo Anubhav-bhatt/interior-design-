@@ -7,6 +7,11 @@ export default defineConfig({
   resolve: {
     tsconfigPaths: true,
   },
+  build: {
+    // Fonts stay files, never data: URLs in the stylesheet: the content security policy allows
+    // fonts from this site only, and a subset no page uses is then never downloaded.
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
+  },
   server: {
     port: 5173,
     strictPort: true,

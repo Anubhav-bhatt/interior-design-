@@ -149,12 +149,13 @@ describe(`catalogue queries against ${PRODUCT_COUNT} synthetic products`, () => 
       expect(statements).toHaveLength(7);
     });
 
-    it("reads a collection page with five SELECTs and the collection list with one", async () => {
+    it("reads a collection page with six SELECTs and the collection list with two", async () => {
       const collection = await statementsFor("/collections/synthetic-collection-03?limit=48");
       const list = await statementsFor("/collections");
 
-      expect(selects(collection)).toHaveLength(5);
-      expect(selects(list)).toHaveLength(1);
+      // One of each is the covers: a single query, however many collections are listed.
+      expect(selects(collection)).toHaveLength(6);
+      expect(selects(list)).toHaveLength(2);
     });
   });
 

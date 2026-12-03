@@ -3,7 +3,12 @@ import { data } from "react-router";
 import { resolveImage } from "../media/resolve.server";
 import { CatalogError } from "./client.server";
 import { describeProduct, formatPriceRange } from "./format";
-import type { ProductCardModel, ProductSummary } from "./types";
+import type {
+  CollectionCardModel,
+  CollectionSummary,
+  ProductCardModel,
+  ProductSummary,
+} from "./types";
 
 /** What the root error boundary is told about a failed catalogue request. */
 export interface CatalogErrorData {
@@ -41,6 +46,19 @@ export function toCardModel(product: ProductSummary): ProductCardModel {
     oneOfAKind: product.productType === "one_of_a_kind",
     image: product.primaryImage === null ? null : resolveImage(product.primaryImage),
     imageAlt: product.primaryImage?.alt ?? product.name,
+  };
+}
+
+/** Reduces an API collection summary to what a card renders, with its cover resolved. */
+export function toCollectionCardModel(collection: CollectionSummary): CollectionCardModel {
+  const { id, slug, name, description, coverImage } = collection;
+  return {
+    id,
+    slug,
+    name,
+    description,
+    image: coverImage === null ? null : resolveImage(coverImage),
+    imageAlt: coverImage?.alt ?? "",
   };
 }
 

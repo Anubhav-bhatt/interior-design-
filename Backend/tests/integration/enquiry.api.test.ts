@@ -140,6 +140,11 @@ describe("enquiries API", () => {
         "budget",
         "preferred_contact",
         "phone",
+        "request_type",
+        "services",
+        "property_size",
+        "preferred_date",
+        "preferred_time",
       ].sort(),
     );
   });
@@ -211,6 +216,149 @@ describe("enquiries API", () => {
       ["consent", "message", "name", "projectType"].sort(),
     );
     expect(await stored(email)).toEqual([]);
+  });
+
+  describe("consultation requests", () => {
+    const inDays = (days: number): string =>
+      new Date(Date.now() + 5.5 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
+    const REQUEST = {
+      name: "Asha Rao",
+      email: "asha@example.in",
+      projectType: "residential",
+      location: "Pune",
+      requestType: "studio_appointment",
+      services: ["residential_design", "space_planning"],
+      propertySize: "2000_to_4000",
+      preferredDate: inDays(10),
+      preferredTime: "16:00",
+      consent: true,
+    };
+
+    it("stores what was asked for, and confirms nothing but its receipt", async () => {
+      const email = address();
+      const reply = await post({ ...REQUEST, email });
+      expect(reply.status).toBe(201);
+      // No appointment, no status, no availability: only that it was received, and its reference.
+      expect(reply.json).toEqual({
+        data: { received: true, reference: expect.stringMatching(/^E-[0-9A-F]{10}$/) as string },
+      });
+      const { rows } = await db.admin.query<Record<string, unknown>>(
+        `SELECT request_type::text, services::text[], property_size::text, preferred_date::text,
+                preferred_time::text, message, status::text
+           FROM enquiries WHERE email = $1`,
+        [email],
+      );
+      expect(rows).toEqual([
+        {
+          request_type: "studio_appointment",
+          services: ["residential_design", "space_planning"],
+          property_size: "2000_to_4000",
+          preferred_date: REQUEST.preferredDate,
+          preferred_time: "16:00:00",
+          message: null,
+          status: "new",
+        },
+      ]);
+    });
+
+    it("stores the same request once, however often it is sent", async () => {
+      const email = address();
+      const submissionId = randomUUID();
+      const body = { ...REQUEST, email, submissionId };
+      const first = await post(body);
+      const again = await post(body);
+      expect([first.status, again.status]).toEqual([201, 200]);
+      expect(again.json).toEqual(first.json);
+      expect(await stored(email)).toHaveLength(1);
+      const { rows } = await db.admin.query(
+        `SELECT n.id FROM enquiry_notifications n JOIN enquiries e ON e.id = n.enquiry_id
+          WHERE e.email = $1`,
+        [email],
+      );
+      expect(rows).toHaveLength(1);
+    });
+
+    it("stores one request when the same form arrives twice at the same moment", async () => {
+      const email = address();
+      const body = { ...REQUEST, email, submissionId: randomUUID() };
+      const replies = await Promise.all([post(body), post(body), post(body)]);
+      expect(replies.map((reply) => reply.status).sort()).toEqual([200, 200, 201]);
+      expect(new Set(replies.map((reply) => reply.text)).size).toBe(1);
+      expect(await stored(email)).toHaveLength(1);
+    });
+
+    it("names each answer that cannot be used, and stores nothing", async () => {
+      const email = address();
+      const reply = await post({
+        ...REQUEST,
+        email,
+        services: ["plumbing"],
+        propertySize: "huge",
+        preferredDate: inDays(0),
+        consent: false,
+      });
+      expect(reply.status).toBe(400);
+      expect((reply.json as ErrorBody).error.details?.map((detail) => detail.path).sort()).toEqual([
+        "consent",
+        "preferredDate",
+        "propertySize",
+        "services.0",
+      ]);
+      expect(await stored(email)).toEqual([]);
+    });
+
+    it("shares the enquiry limit: three an hour from one address, of either kind", async () => {
+      const email = address();
+      expect((await post({ ...REQUEST, email })).status).toBe(201);
+      expect((await post({ ...VALID, email })).status).toBe(201);
+      expect((await post({ ...REQUEST, email })).status).toBe(201);
+      expect((await post({ ...REQUEST, email })).status).toBe(429);
+    });
+
+    it("stores a request that gives only what is required", async () => {
+      const email = address();
+      const { services, propertySize, preferredDate, preferredTime, ...least } = REQUEST;
+      expect([services, propertySize, preferredDate, preferredTime]).not.toContain(undefined);
+      expect((await post({ ...least, email })).status).toBe(201);
+      const { rows } = await db.admin.query(
+        `SELECT services::text[], property_size, preferred_date, preferred_time, message
+           FROM enquiries WHERE email = $1`,
+        [email],
+      );
+      expect(rows).toEqual([
+        {
+          services: [],
+          property_size: null,
+          preferred_date: null,
+          preferred_time: null,
+          message: null,
+        },
+      ]);
+    });
+
+    it("keeps its rules in the database too, even past the API", async () => {
+      expect(
+        (
+          await violation(
+            db.admin.query(
+              `INSERT INTO enquiries (name, email, project_type, consented_at, request_type, services)
+               VALUES ('Test', 'a@b.in', 'other', now(), 'site_visit', array_fill('renovation'::enquiry_service, ARRAY[7]))`,
+            ),
+          )
+        ).constraint,
+      ).toBe("enquiries_services_count");
+      expect(
+        (
+          await violation(
+            db.admin.query(
+              `INSERT INTO enquiries (name, email, project_type, consented_at, message, preferred_time)
+               VALUES ('Test', 'a@b.in', 'other', now(), $1, '10:30')`,
+              [VALID.message],
+            ),
+          )
+        ).constraint,
+      ).toBe("enquiries_time_needs_date");
+    });
   });
 
   it("refuses fields a client should not set", async () => {
@@ -288,6 +436,9 @@ describe("enquiries API", () => {
       "enquiries_email_format",
     );
     expect((await violation(insert("a@b.in", "short"))).constraint).toBe(
+      "enquiries_message_when_enquiry",
+    );
+    expect((await violation(insert("a@b.in", "x".repeat(4_001)))).constraint).toBe(
       "enquiries_message_length",
     );
     const contact = (preferred: string, phone: string | null) =>

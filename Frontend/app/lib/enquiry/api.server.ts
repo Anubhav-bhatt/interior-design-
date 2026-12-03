@@ -1,58 +1,20 @@
 import { randomUUID } from "node:crypto";
 
 import { getServerConfig } from "../config.server";
+import { toApiEnquiry, type EnquiryFields } from "./form";
 
 /*
- * The contact page's side of project enquiries. The browser posts the form to
+ * The contact page's side of enquiries and consultation requests. The browser posts the form to
  * this server; this server sends it to the API as JSON with the browser's
  * checked Origin. Nothing in the enquiry is logged here: failures are
  * reported by kind, never with the request body.
  */
-
-export interface EnquiryFields {
-  /** Chosen when the form was served; the same form sent twice is stored once. */
-  submissionId: string;
-  name: string;
-  email: string;
-  projectType: string;
-  location: string;
-  timeline: string;
-  budget: string;
-  preferredContact: string;
-  phone: string;
-  message: string;
-  consent: boolean;
-  /** The hidden field people never see. */
-  website: string;
-}
 
 export type EnquiryOutcome =
   | { kind: "received"; reference: string | null }
   | { kind: "invalid"; errors: Record<string, string> }
   | { kind: "limited"; retryAfterSeconds: number | null }
   | { kind: "unavailable" };
-
-/** Reads the posted form. Unknown fields are ignored; every value becomes a bounded string. */
-export function readEnquiryForm(form: FormData): EnquiryFields {
-  const text = (name: string, max: number): string => {
-    const value = form.get(name);
-    return typeof value === "string" ? value.slice(0, max) : "";
-  };
-  return {
-    submissionId: text("submissionId", 64),
-    name: text("name", 200),
-    email: text("email", 300),
-    projectType: text("projectType", 40),
-    location: text("location", 200),
-    timeline: text("timeline", 40),
-    budget: text("budget", 200),
-    preferredContact: text("preferredContact", 20),
-    phone: text("phone", 60),
-    message: text("message", 5000),
-    consent: form.get("consent") === "yes",
-    website: text("website", 200),
-  };
-}
 
 export async function submitEnquiry(
   request: Request,
@@ -74,20 +36,7 @@ export async function submitEnquiry(
     response = await fetch(new URL("/api/v1/enquiries", catalogApiUrl), {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        submissionId: fields.submissionId,
-        name: fields.name,
-        email: fields.email,
-        projectType: fields.projectType,
-        location: fields.location,
-        timeline: fields.timeline === "" ? null : fields.timeline,
-        budget: fields.budget,
-        preferredContact: fields.preferredContact === "phone" ? "phone" : "email",
-        phone: fields.phone,
-        message: fields.message,
-        consent: fields.consent,
-        ...(fields.website === "" ? {} : { website: fields.website }),
-      }),
+      body: JSON.stringify(toApiEnquiry(fields)),
       redirect: "error",
       signal: AbortSignal.timeout(catalogApiTimeoutMs),
     });
@@ -122,7 +71,10 @@ export async function submitEnquiry(
     const errors: Record<string, string> = {};
     for (const detail of body?.error?.details ?? []) {
       if (typeof detail.path === "string" && typeof detail.message === "string") {
-        errors[detail.path] ??= detail.message;
+        // The API's "services.0" is about the interests chosen here.
+        const field = detail.path.split(".")[0] ?? "form";
+        errors[field === "services" || field === "requestType" ? "interests" : field] ??=
+          detail.message;
       }
     }
     return {

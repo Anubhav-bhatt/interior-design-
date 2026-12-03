@@ -22,6 +22,7 @@ import {
   exportEnquiries,
   findEnquiries,
   listEnquiries,
+  notificationHealth,
   setEnquiryStatus,
   toCsv,
 } from "../../src/modules/enquiry/enquiry.operator.ts";
@@ -198,6 +199,78 @@ describe("enquiry operations", () => {
       ]);
     });
 
+    it("stops at a refused key or a sending limit, counting no attempt against anyone", async () => {
+      await enquiry();
+      await enquiry();
+      for (const [reason, blocked] of [
+        ["refused", "provider_refused"],
+        ["busy", "provider_busy"],
+      ] as const) {
+        let calls = 0;
+        const report = await dispatchEnquiryNotifications(
+          db.admin,
+          {
+            transport: "resend",
+            send() {
+              calls += 1;
+              return Promise.reject(new MailUnavailableError("no", reason));
+            },
+          },
+          { recipient: "studio@example.in" },
+        );
+        expect(report).toMatchObject({ blocked, sent: 0, waiting: 2 });
+        // It did not go on to try the rest.
+        expect(calls).toBe(1);
+      }
+      expect(await notifications()).toMatchObject([
+        { status: "pending", attempts: 0, last_error: null },
+        { status: "pending", attempts: 0, last_error: null },
+      ]);
+    });
+
+    it("keeps its place when the limit is reached part-way: the rest go next time", async () => {
+      for (let index = 0; index < 3; index += 1) await enquiry();
+      const mailer = createMemoryMailer();
+      let allowed = 2;
+      const limited: Mailer = {
+        transport: "resend",
+        send(message) {
+          if (allowed === 0) return Promise.reject(new MailUnavailableError("limit", "busy"));
+          allowed -= 1;
+          return mailer.send(message);
+        },
+      };
+      const first = await dispatchEnquiryNotifications(db.admin, limited, {
+        recipient: "studio@example.in",
+      });
+      expect(first).toMatchObject({ sent: 2, waiting: 1, blocked: "provider_busy" });
+      allowed = 10;
+      const second = await dispatchEnquiryNotifications(db.admin, limited, {
+        recipient: "studio@example.in",
+      });
+      expect(second).toMatchObject({ sent: 1, waiting: 0, blocked: null });
+      expect(new Set(mailer.messages.map((message) => message.idempotencyKey)).size).toBe(3);
+    });
+
+    it("reports its health as counts, for monitoring", async () => {
+      expect(await notificationHealth(db.admin)).toEqual({
+        pending: 0,
+        failed: 0,
+        sent: 0,
+        oldestPendingMinutes: null,
+      });
+      await enquiry();
+      await enquiry();
+      await db.admin.query(
+        "UPDATE enquiry_notifications SET created_at = now() - interval '90 minutes' WHERE id = (SELECT id FROM enquiry_notifications ORDER BY id LIMIT 1)",
+      );
+      expect(await notificationHealth(db.admin)).toMatchObject({
+        pending: 2,
+        failed: 0,
+        oldestPendingMinutes: 90,
+      });
+    });
+
     it("never sends one notification twice, even with two dispatchers at once", async () => {
       for (let index = 0; index < 6; index += 1) await enquiry();
       const mailer = createMemoryMailer();
@@ -251,6 +324,49 @@ describe("enquiry operations", () => {
       expect((await listEnquiries(db.admin)).every((row) => row.status === "new")).toBe(true);
     });
 
+    it("tells the studio what a consultation request asks for, and that it is not a booking", async () => {
+      const mailer = createMemoryMailer();
+      const { rows } = await db.admin.query<{ reference: string }>(
+        `INSERT INTO enquiries (name, email, project_type, location, consented_at, request_type,
+                                services, property_size, preferred_date, preferred_time)
+         VALUES ('Asha Rao', 'asha@example.in', 'workplace', 'Pune', now(), 'site_visit',
+                 '{commercial_design,renovation}', '2000_to_4000', '2027-03-04', '10:30')
+         RETURNING reference`,
+      );
+      const reference = rows[0]?.reference ?? "";
+
+      expect((await listEnquiries(db.admin))[0]).toMatchObject({
+        reference,
+        requestType: "site_visit",
+        preferredDate: "2027-03-04",
+        preferredTime: "10:30",
+      });
+      expect(await findEnquiries(db.admin, reference)).toMatchObject([
+        {
+          services: ["commercial_design", "renovation"],
+          propertySize: "2000_to_4000",
+          message: null,
+        },
+      ]);
+
+      await dispatchEnquiryNotifications(db.admin, mailer, { recipient: "studio@example.in" });
+      const [message] = mailer.messages;
+      expect(message?.subject).toBe(
+        `Property or site visit requested ${reference}: A workplace, Pune`,
+      );
+      expect(message?.text).toContain("Preferred date: 2027-03-04, 10:30 IST");
+      expect(message?.text).toContain(
+        "Services: Commercial interior design, Renovation or space transformation",
+      );
+      expect(message?.text).toContain("Property size: 2,000 to 4,000 sq ft");
+      expect(message?.text).toContain("No appointment exists until the studio confirms one.");
+      expect(message?.text).toContain("(no description given)");
+
+      const csv = toCsv(await exportEnquiries(db.admin));
+      expect(csv).toContain("site_visit,2027-03-04,10:30,workplace,Pune,2000_to_4000");
+      expect(csv).toContain("commercial_design; renovation");
+    });
+
     it("exports CSV that a spreadsheet cannot mistake for formulas", async () => {
       await enquiry();
       await db.admin.query(
@@ -260,7 +376,7 @@ describe("enquiry operations", () => {
       const csv = toCsv(await exportEnquiries(db.admin));
       const [header, ...rest] = csv.trimEnd().split("\r\n");
       expect(header).toBe(
-        "reference,createdAt,status,name,email,preferredContact,phone,projectType,location,timeline,budget,message",
+        "reference,createdAt,status,name,email,preferredContact,phone,requestType,preferredDate,preferredTime,projectType,location,propertySize,services,timeline,budget,message",
       );
       const body = rest.join("\r\n");
       expect(body).toContain(`"'=HYPERLINK(""http://x.example"",""click"")"`);
@@ -274,6 +390,39 @@ describe("enquiry operations", () => {
       DATABASE_URL: db.url,
       MIGRATION_DATABASE_URL: db.url,
       ...extra,
+    });
+
+    it("tells a scheduler, by exit code and without personal data, when to look", async () => {
+      const { email } = await enquiry();
+      const healthy = await run(process.execPath, [SCRIPT, "status"], { env: env() });
+      expect(healthy.stdout).toContain("1 pending");
+      expect(healthy.stdout).toContain("OK");
+
+      await db.admin.query(
+        "UPDATE enquiry_notifications SET created_at = now() - interval '2 hours'",
+      );
+      const late = await run(process.execPath, [SCRIPT, "status"], { env: env() }).catch(
+        (error: unknown) => error as { code: number; stdout: string },
+      );
+      expect(late).toMatchObject({ code: 1 });
+      expect(late.stdout).toContain("NEEDS ATTENTION");
+      expect(late.stdout).not.toContain(email);
+
+      // A longer allowance is a deliberate choice.
+      const allowed = await run(process.execPath, [SCRIPT, "status", "--max-age", "600"], {
+        env: env(),
+      });
+      expect(allowed.stdout).toContain("OK");
+    });
+
+    it("fails a production run that cannot send, so the schedule shows it", async () => {
+      await enquiry();
+      const result = await run(process.execPath, [SCRIPT, "notify", "--production"], {
+        env: env({ NODE_ENV: "production", PUBLIC_SITE_URL: "https://studio.example" }),
+      }).catch((error: unknown) => error as { code: number; stdout: string });
+      expect(result).toMatchObject({ code: 1 });
+      expect(result.stdout).toContain("STUDIO_NOTIFICATION_EMAIL is not set");
+      expect(await notifications()).toMatchObject([{ status: "pending", attempts: 0 }]);
     });
 
     it("refuses production unless asked explicitly", async () => {

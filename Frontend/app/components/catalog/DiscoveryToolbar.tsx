@@ -24,7 +24,7 @@ interface DiscoveryToolbarProps {
 }
 
 /**
- * One slim row above the grid: how many rugs match, Filter and Sort. Chosen
+ * One slim row above the grid: how many pieces match, Filter and Sort. Chosen
  * filters follow as removable chips on a single line that scrolls sideways on
  * phones, so they never push the products down the screen.
  */
@@ -46,7 +46,7 @@ export function DiscoveryToolbar({ path, state, facets, total }: DiscoveryToolba
       <div className="flex min-h-14 items-center justify-between gap-3">
         {/* On phones the count sits under the page title instead; here it stays for screen readers. */}
         <p className="sr-only text-small text-muted sm:not-sr-only" aria-live="polite">
-          {total === null ? null : `${total} ${total === 1 ? "rug" : "rugs"}`}
+          {total === null ? null : `${total} ${total === 1 ? "piece" : "pieces"}`}
         </p>
         <div className="flex items-center gap-2">
           {facets === null ? null : (

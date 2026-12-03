@@ -7,7 +7,7 @@ The website of an interior architecture and design studio, with a secondary shop
 - `/` — a photograph-led homepage;
 - `/projects` and `/projects/:slug` — the portfolio (currently concept studies, clearly labelled, illustrated with licensed reference photography);
 - `/expertise` and `/studio`;
-- `/contact` — a project enquiry form, stored in PostgreSQL.
+- `/contact` — consultation requests, stored in PostgreSQL.
 
 The commerce built in earlier phases remains, unchanged in function, as a secondary "Shop" (`/shop`, `/collections`, `/products/:slug`, `/cart`, `/account`). Earlier phases built:
 
@@ -26,6 +26,7 @@ No real projects or products exist yet. The portfolio holds concept studies (des
   - real-project readiness in the portfolio model;
   - privacy, terms and cookie pages;
   - a rehearsed plan for activating the database migrations.
+- **Phase 10:** launch readiness: security headers, sitemap and robots, an email transport (not activated), safe scheduled jobs, and [LAUNCH.md](LAUNCH.md), the checklist for going public.
 
 ### Before launch: what the studio must supply
 
@@ -68,9 +69,10 @@ STUDIO_NOTIFICATION_EMAIL=studio@example.com npm run enquiries:notify --workspac
 ```
 
 - **In development:** messages go to the local mail outbox (`Backend/.mail-outbox/`, or `MAIL_OUTBOX_DIR`); nothing leaves the machine.
-- **In production:** no email provider is configured, so delivery is **blocked**. Notifications wait in the outbox, and the command says so.
+- **In production:** no email provider is approved, so delivery is **blocked** (`MAIL_TRANSPORT=disabled`). Notifications wait in the outbox, and the command says so. The recommended provider's transport (`MAIL_TRANSPORT=resend`) is built and tested against a substitute server; activating it is in [LAUNCH.md](LAUNCH.md), section 4.
 - **Without `STUDIO_NOTIFICATION_EMAIL`:** nothing is attempted.
 - **Failures:** retried with backoff (1 minute to 1 day, 8 attempts). `npm run enquiries --workspace Backend -- retry-failed` re-queues any that gave up.
+- **Health:** `npm run enquiries --workspace Backend -- status` prints counts only, and exits 1 when a notification has failed or has waited more than an hour (`--max-age` minutes).
 
 Architecture and the provider checklist: [ARCHITECTURE.md](ARCHITECTURE.md), "Enquiries".
 
@@ -170,38 +172,39 @@ npm run db:migrate:status   # 0005–0008 are listed as pending on a database la
 npm run db:migrate          # applies them in one transaction; nothing is applied if any statement fails
 ```
 
-Phase 08 added `0009_studio_enquiries` and `0010_enquiry_rules`: the `enquiries` table with its enum types and index, its `updated_at` trigger, and an insert-only grant for the runtime role. They add objects only and change no existing row. Until they are applied, the contact form says "Your enquiry could not be sent just now, and nothing was stored"; the rest of the site works. **The development database was not migrated in Phase 08** (it is still at `0004`). `npm run db:migrate` applies `0005`–`0010` together.
+Phase 08 added `0009_studio_enquiries` and `0010_enquiry_rules`: the `enquiries` table with its enum types and index, its `updated_at` trigger, and an insert-only grant for the runtime role. They add objects only and change no existing row. Until they are applied, the contact form says "Your enquiry could not be sent just now, and nothing was stored"; the rest of the site works. `npm run db:migrate` applies whatever is pending, together.
 
 Phase 09 added `0011_studio_enquiry_lifecycle` and `0012_enquiry_outbox_rules`. They add four columns to `enquiries`, all with defaults or nullable: `submission_id`, a generated `reference`, `budget`, `preferred_contact` and `phone`. Existing rows get a random submission ID. They also add the `enquiry_notifications` outbox, the trigger that fills it, and insert grants on the new columns only. Nothing is removed, and no existing row changes meaning.
 
-#### Activating the development database (owner's decision)
+Phase 11A added `0013_consultation_requests` and `0014_consultation_grants`. They add five columns to `enquiries` (the kind of request, services, property size, preferred date and time), their checks and the runtime role's insert grants. `message` becomes optional for a consultation, so its length check is replaced by two. No row is deleted or rewritten, and an existing enquiry becomes a `project_enquiry`.
 
-The development database is still at `0004`; it has not been migrated without approval. Eight migrations are pending (`0005`–`0012`): accounts, the bag, enquiries and the enquiry lifecycle. Until they are applied, accounts, the bag and the contact form report themselves unavailable on the development database, and the rest of the site works.
+#### Activating the development database (done on 3 December 2026)
 
-**Rehearsed in Phase 09** on a copy of the development database (`pg_dump` into a disposable database; the original was only read):
+`carpet_commerce_dev` is at `0014`. With the owner's approval, `0005`–`0014` were applied on 3 December 2026 (accounts, the bag, enquiries, the enquiry lifecycle and consultation requests), and the demonstration catalogue was added after them.
 
-- **Result:** all eight applied in under a second, and a second run applied nothing.
-- **Data:** every existing table kept its exact row count (10 tables, 81 rows); the ten new tables started empty.
-- **Schema:** identical to a database built fresh from the migrations. The only exception is how PostgreSQL prints one CHECK constraint's parentheses after the dump and restore, which is equivalent.
+- **Result:** all ten applied, and a second run applied nothing.
+- **Data:** every row already there (10 tables, 81 rows) was unchanged, compared by digest before and after.
+- **Backup from just before:** `~/carpet_commerce_dev-before-demo-2026-12-03.sql`, checked by restoring it into a disposable database.
+- **Rehearsed first** in Phase 11A (and for `0005`–`0012` in Phase 09) on copies of the development database. The schema matched a database built fresh from the migrations, apart from how PostgreSQL prints one CHECK constraint's parentheses after a dump and restore, which is equivalent.
 
-To activate, with Docker running:
+To bring another development database from `0004` to the same point, with Docker running:
 
 ```sh
 # 1. Optional but recommended: keep a backup (read-only for the database).
 docker compose -f Backend/docker-compose.yml exec -T postgres \
   pg_dump -U carpet_commerce carpet_commerce_dev > ~/carpet_commerce_dev-before-0005.sql
 
-# 2. See what will run: expect "Pending: 8", 0005_customer_identity … 0012_enquiry_outbox_rules.
+# 2. See what will run: expect "Pending: 10", 0005_customer_identity … 0014_consultation_grants.
 npm run db:migrate:status
 
-# 3. Apply. Expect "Applied now: 8". Running it again must say "Applied now: 0".
+# 3. Apply. Expect "Applied now: 10". Running it again must say "Applied now: 0".
 npm run db:migrate
 
 # 4. Check: the shop still lists its products, and an account, the bag and an enquiry now work.
 npm run enquiries --workspace Backend -- list          # "No new enquiries." on a fresh database
 ```
 
-**Recovery.** The migrations add objects only. The project has no down migrations, and dropping the new tables would also delete any accounts, bags and enquiries created since. To return to the state before activation, restore the backup from step 1 into a new database and point `DATABASE_URL` at it, or drop and re-create `carpet_commerce_dev` from it. Only do that if nothing created since activation needs keeping.
+**Recovery.** The migrations add objects, and relax one column's rule; they remove no data. The project has no down migrations, and dropping the new tables would also delete any accounts, bags and enquiries created since. To return to the state before activation, restore the backup into a new database and point `DATABASE_URL` at it, or drop and re-create `carpet_commerce_dev` from it. The demonstration catalogue has no undo command either, so this is also the way back from it. Only do that if nothing created since activation needs keeping.
 
 **Production:** the same sequence applies, but its migration was not run or rehearsed against production data in Phase 09: no production database exists in this repository.
 
@@ -214,7 +217,7 @@ npm run enquiries --workspace Backend -- list          # "No new enquiries." on 
   ```
 
 - **Defaults:** they suit the Vite dev server. The API treats `http://localhost:5173` as the storefront (`PUBLIC_SITE_URL`, `ALLOWED_ORIGINS`), and the session cookie is `cc_session`, not Secure (it is `__Host-cc_session` and Secure in production). See `Backend/.env.example` for every setting; `Backend/.env` needs no change.
-- **Clean-up:** remove ended sessions and spent links. Schedule this in production with the migration role:
+- **Clean-up:** remove ended sessions and spent links. Schedule this in production with the migration role (LAUNCH.md, section 6). Only one run happens at a time; a second says so and does nothing:
 
   ```sh
   npm run auth:cleanup --workspace Backend
@@ -247,6 +250,43 @@ npm run db:demo-media --workspace Backend -- --confirm
 
 Same guards as the seed; safe to repeat. See [Frontend/media/README.md](Frontend/media/README.md).
 
+### Demonstration (Phase 11A)
+
+A separate database with 48 demonstration pieces, for showing the site to a client:
+
+```sh
+npm run demo:setup   # once: creates, migrates and fills carpet_commerce_demo
+npm run demo         # the site on http://localhost:5300, its API on 3101
+```
+
+- It uses the server and role in `Backend/.env`, but never the database named there.
+- It refuses production and any server that is not this machine, drops nothing, and can be repeated safely.
+- It refuses a database that holds any product not named `demo-…`.
+- It cannot send email: messages go to `Backend/.mail-outbox/demo`.
+- `npm run demo:enquiries --workspace Backend -- list` reads the requests; `npm run demo:mail --workspace Backend` prints the newest message.
+
+The walkthrough is [DEMO.md](DEMO.md).
+
+**In `npm run dev`.** The development shop reads `carpet_commerce_dev`, so the pieces appear there only once they are added to that database. This was done on 3 December 2026 for the owner's database; `npm run demo` is not needed to see them. For another one:
+
+```sh
+npm run db:seed:demo --workspace Backend                 # look only: what it would add
+npm run db:seed:demo --workspace Backend -- --confirm    # add it
+```
+
+- It adds 48 products, 134 variants, 4 collections, 6 categories and their image records beside the test fixtures. It copies no image: the files are already in `Frontend/public/images`.
+- It only inserts, in one transaction, which is rolled back unless every row already there is unchanged. Running it again changes nothing.
+- It refuses production, any other database, any product that is neither a demonstration piece nor a test fixture, a catalogue that is there only in part, and missing image files.
+- **Migrations:** the catalogue needs none beyond `0004`. Add to bag, accounts and consultation requests need the rest ("Activating the development database").
+- **Test fixtures:** in the owner's database the five public ones and their two collections are hidden (`archived`, 3 December 2026), so the shop lists the 48 pieces only. Nothing was deleted. To show them again:
+
+  ```sh
+  docker compose -f Backend/docker-compose.yml exec -T postgres \
+    psql -U carpet_commerce carpet_commerce_dev -c "
+      update products set status = 'published' where slug in ('synthetic-colour-study', 'synthetic-one-of-a-kind', 'synthetic-paused-runner', 'synthetic-plain-weave', 'synthetic-sold-out');
+      update collections set status = 'published' where slug in ('synthetic-monsoon-edit', 'synthetic-studio-neutrals');"
+  ```
+
 ### Database roles
 
 The API should connect with a **read-only role**, not the role that owns the schema. In production it refuses to start otherwise. In development it starts with a warning, so nothing breaks before you switch.
@@ -273,11 +313,13 @@ Then point `DATABASE_URL` in `Backend/.env` at it, for example `postgresql://car
 
 ## Development
 
-```sh
-npm run dev
-```
+Start three things, in this order:
 
-Runs both servers with reload on change:
+1. **Docker Desktop.** It does not start by itself; wait until it says it is running.
+2. **The database:** `npm run db:up`
+3. **Both servers:** `npm run dev`
+
+Each server reloads on change:
 
 | Application | URL                                       |
 | ----------- | ----------------------------------------- |
@@ -288,6 +330,25 @@ Runs both servers with reload on change:
 | Shop        | http://localhost:5173/shop                |
 
 The frontend dev server proxies `/api` to the backend, so browser code calls the API on its own origin (`http://localhost:5173/api/v1/...`). No CORS configuration exists or is needed.
+
+**What each page needs:**
+
+| Pages                                                                                                                                      | Storefront | API and database | Migrations   |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | ---------------- | ------------ |
+| `/`, `/projects`, `/projects/:slug`, `/expertise`, `/studio`, the legal pages, `/image-credits`, `/robots.txt`, `/sitemap.xml`, `/healthz` | Yes        | No               | None         |
+| `/contact`: reading the page                                                                                                               | Yes        | No               | None         |
+| `/contact`: sending a request                                                                                                              | Yes        | Yes              | Up to `0014` |
+| `/shop`, `/collections`, `/products/:slug`, search suggestions                                                                             | Yes        | Yes              | Up to `0004` |
+| `/cart`, Add to bag                                                                                                                        | Yes        | Yes              | Up to `0008` |
+| `/account` and its pages: signing in, registering and the rest                                                                             | Yes        | Yes              | Up to `0006` |
+
+To work on the studio's pages alone, `npm run dev --workspace Frontend` is enough: no Docker, no API.
+
+**When something does not work:**
+
+- **"Temporarily unavailable" (503) on `/shop`:** the API or the database is not running, not a missing page. Check Docker Desktop, then `npm run db:up`, then http://localhost:3001/api/v1/health/ready. The 503 is deliberate: an outage is never shown as an empty shop.
+- **"Port 5173 is already in use", and both servers stop:** another project is using the port. Find it with `lsof -nP -iTCP:5173 -sTCP:LISTEN` and stop it there. The port is fixed because the API accepts forms only from `http://localhost:5173`.
+- **Accounts, the bag or an enquiry report that they are unavailable while `/shop` works:** the database is missing migrations. Check with `npm run db:migrate:status`; see "Activating the development database".
 
 ## Storefront pages
 
@@ -307,13 +368,13 @@ Pages are rendered on the server from the catalogue API. Unknown or unpublished 
 
 ### Frontend server settings
 
-Read from the environment of the frontend server process. None are needed for local development.
+Read from the environment of the frontend server process and validated when it starts. None are needed for local development. In production (`npm run start:frontend` is production) the server exits unless `SITE_URL` is set and uses https; plain http is accepted only for localhost.
 
 | Variable                      | Default                 | Purpose                                                                       |
 | ----------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
 | `CATALOG_API_URL`             | `http://127.0.0.1:3001` | Where the frontend server reaches the API. Never sent to browsers             |
 | `CATALOG_API_TIMEOUT_MS`      | `4000`                  | After this, a page answers 503 instead of waiting                             |
-| `SITE_URL`                    | the request's origin    | Public origin for canonical URLs, e.g. `https://www.example.in`               |
+| `SITE_URL`                    | the request's origin    | Public origin, e.g. `https://www.example.in`. **Required in production**      |
 | `MEDIA_PROVIDER`              | `local`                 | `local` serves `/images/…` from the site; `cloudinary` builds Cloudinary URLs |
 | `MEDIA_CLOUDINARY_CLOUD_NAME` | none                    | Required for `cloudinary`. Public; no API key is used                         |
 
@@ -324,6 +385,7 @@ Every image served from `/images/` is listed, with its source, licence and check
 ```sh
 npm run media:fetch  --workspace Frontend   # download originals (Wikimedia Commons only; checksum-verified)
 npm run media:build  --workspace Frontend   # crop to 4:5, resize, encode AVIF/WebP/JPEG
+npm run media:renders --workspace Frontend -- <folder>   # take in finished demonstration renders
 npm run media:verify --workspace Frontend   # every served file present, decodable and listed
 ```
 
@@ -385,16 +447,22 @@ npm run perf:catalog --workspace Backend
 ```sh
 npm run build            # Frontend/build and Backend/dist
 npm run start:backend    # node Backend/dist/server.js on PORT (default 3001)
-npm run start:frontend   # SSR server on PORT (default 3000)
+npm run start:frontend   # SSR server on PORT (default 3000); SITE_URL is required
+
+# To preview the production build on this machine:
+SITE_URL=http://localhost:3000 npm run start:frontend
 ```
 
-Apply migrations before starting a new version (`npm run db:migrate`, or `node Backend/dist/db/migrate.js up` from compiled output). `start:*` run the compiled output and are separate from `dev`. The frontend server must run from the `Frontend/` directory (the npm script does this) so it finds `build/client/images`. Both read `PORT`, so set it per process. In production a gateway is expected to serve the frontend and route `/api` to the backend on one origin; that deployment is not part of this phase.
+Apply migrations before starting a new version (`npm run db:migrate`, or `node Backend/dist/db/migrate.js up` from compiled output). `start:*` run the compiled output and are separate from `dev`. The frontend server must run from the `Frontend/` directory (the npm script does this) so it finds `build/client/images`. Both read `PORT`, so set it per process. In production only the storefront needs to be public: browsers never call the API. `GET /healthz` says the storefront is up without touching the API.
+
+Nothing is deployed. Hosting, environment, migration, jobs, backups, monitoring and the launch checklist are in [LAUNCH.md](LAUNCH.md).
 
 ## Repository layout
 
 ```
 Frontend/   React Router SSR application
 Backend/    Express API
+LAUNCH.md   What has to happen before the website is public
 ```
 
 Further detail: [ARCHITECTURE.md](ARCHITECTURE.md).

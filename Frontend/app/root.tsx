@@ -25,6 +25,7 @@ import { freshBagCount } from "~/lib/cart/bag-context.server";
 import { bagCountCookie, loadBag } from "~/lib/cart/bag.server";
 import { assertBusinessProfile } from "~/lib/business/profile.server";
 import { getServerConfig } from "~/lib/config.server";
+import { PRE_PAINT_SCRIPT } from "~/lib/security/pre-paint";
 import { site } from "~/lib/site";
 
 import type { Route } from "./+types/root";
@@ -183,13 +184,6 @@ function useRevealOnScroll(): void {
   }, [pathname, search]);
 }
 
-/**
- * Runs before first paint: marks the document as scripted, which lets the
- * homepage header lie over the photograph (app.css). Without JavaScript the
- * class is never added and every page keeps its plain, solid header.
- */
-const SCRIPTED = "document.documentElement.classList.add('js')";
-
 export function Layout({ children }: { children: ReactNode }) {
   useFocusMainOnNavigation();
   useRevealOnScroll();
@@ -202,7 +196,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#f3f0ea" />
-        <script dangerouslySetInnerHTML={{ __html: SCRIPTED }} />
+        <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_SCRIPT }} />
         <Meta />
         <Links />
       </head>

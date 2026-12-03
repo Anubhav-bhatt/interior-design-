@@ -9,6 +9,10 @@ import type { EnquiryService } from "./enquiry.service.ts";
  * POST /enquiries   { submissionId, name, email, projectType, location, timeline?, budget?,
  *                     preferredContact?, phone?, message, consent, website? }
  *
+ * A consultation request (Phase 11A) also sends { requestType, services?, propertySize?,
+ * preferredDate?, preferredTime? } and may leave the message out. Its answer is the
+ * same: the request is received. Nothing here can confirm an appointment.
+ *
  * 201 { received: true, reference } when the enquiry is stored, and 200 with
  * the same body when this submission ID was already stored (the same form sent
  * again: nothing is stored twice). 400 with field details when it is not

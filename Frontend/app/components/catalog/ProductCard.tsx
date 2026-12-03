@@ -5,8 +5,8 @@ import type { ProductCardModel } from "~/lib/catalog/types";
 
 import { CatalogImage } from "./CatalogImage";
 
-/** Two columns on phones, three on tablets, four from laptop width. */
-const CARD_SIZES = "(min-width: 80rem) 22vw, (min-width: 48rem) 30vw, 48vw";
+/** Two columns on phones, three from tablet width: few, large pictures. */
+const CARD_SIZES = "(min-width: 48rem) 30vw, 48vw";
 
 interface ProductCardProps {
   product: ProductCardModel;
@@ -35,7 +35,7 @@ export function ProductCard({ product, load, heading: Heading = "h2" }: ProductC
           />
         </div>
       </div>
-      <div className="mt-3 space-y-0.5">
+      <div className="mt-4 space-y-1">
         <Heading className="font-serif text-card text-espresso">
           <Link
             to={product.href}

@@ -341,6 +341,8 @@ describe("public catalogue API", () => {
         lengthMm: 2300,
         price: { currency: "INR", amountPaise: 9_600_000 },
         availability: "in_stock",
+        // Three in stock: the customer is told only that few are left, never how many.
+        lowStock: true,
       });
       expect(new Set(variants.map((variant) => variant.id)).size).toBe(3);
 
@@ -498,12 +500,24 @@ describe("public catalogue API", () => {
           slug: "synthetic-monsoon-edit",
           name: "Synthetic Monsoon Edit (test fixture)",
           description: "Synthetic test fixture. Not real merchandise.",
+          coverImage: {
+            assetKey: "synthetic/synthetic-plain-weave/front.jpg",
+            alt: "Synthetic placeholder: plain weave, front view",
+            widthPx: 2400,
+            heightPx: 3000,
+          },
         },
         {
           id: expect.stringMatching(UUID) as string,
           slug: "synthetic-studio-neutrals",
           name: "Synthetic Studio Neutrals (test fixture)",
           description: "Synthetic test fixture. Not real merchandise.",
+          coverImage: {
+            assetKey: "synthetic/synthetic-colour-study/front.jpg",
+            alt: "Synthetic placeholder: colour study, front view",
+            widthPx: 2400,
+            heightPx: 3000,
+          },
         },
       ]);
       expect(body.page).toEqual({ limit: 24, hasMore: false, nextCursor: null });

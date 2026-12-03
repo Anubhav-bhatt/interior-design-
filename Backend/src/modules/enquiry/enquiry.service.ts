@@ -5,7 +5,7 @@ import { sha256Hex } from "../identity/secrets.ts";
 import type { EnquiryInput } from "./enquiry.schemas.ts";
 
 /*
- * Receiving a project enquiry: refuse automated submissions, limit how often
+ * Receiving a project enquiry or a consultation request: refuse automated submissions, limit how often
  * one address (and, behind a trusted proxy, one client) may write, then store
  * the enquiry. Success means it is stored. The same form sent twice (same
  * submission ID) is stored once, and both replies give the same reference.
@@ -85,6 +85,11 @@ export function createEnquiryService(
         // A number is kept only when the sender gave one.
         phone: input.phone,
         message: input.message,
+        requestType: input.requestType,
+        services: input.services,
+        propertySize: input.propertySize,
+        preferredDate: input.preferredDate,
+        preferredTime: input.preferredTime,
       });
 
       // Counted only when something was stored, so neither a failed attempt

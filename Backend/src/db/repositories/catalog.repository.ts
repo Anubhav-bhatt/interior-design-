@@ -40,6 +40,11 @@ export const isPublished = (status: AnyPgColumn): SQL => sql`${status} = 'publis
 
 const hasStock = sql<boolean>`coalesce(${inventoryLevels.onHand} - ${inventoryLevels.reserved}, 0) > 0`;
 
+/** At or below this many, a customer is told that only a few are left. The number itself stays here. */
+export const LOW_STOCK_LIMIT = 3;
+/** A one-of-a-kind piece is always the last one, which the page already says in better words. */
+const fewLeft = sql<boolean>`(${productVariants.productType} = 'standard' AND coalesce(${inventoryLevels.onHand} - ${inventoryLevels.reserved}, 0) BETWEEN 1 AND ${sql.raw(String(LOW_STOCK_LIMIT))})`;
+
 export function hasPublishedVariant(tx: Executor): SQL {
   return exists(
     tx
@@ -128,6 +133,8 @@ export interface VariantRecord {
   pricePaise: number;
   /** Stock is reduced to a boolean here; quantities never leave the repository. */
   hasStock: boolean;
+  /** In stock, but only a few are left. */
+  fewLeft: boolean;
 }
 
 export interface MediaRecord extends ImageRecord {
@@ -158,6 +165,8 @@ export interface CollectionRecord {
   name: string;
   description: string;
   position: number;
+  /** The first image of its first public product; null when there is none. */
+  coverImage: ImageRecord | null;
 }
 
 export interface CatalogRepository {
@@ -176,6 +185,49 @@ export interface CatalogRepository {
 /** Fetches one row more than asked for, to learn whether another page exists. */
 export function toPage<T>(rows: T[], limit: number): PageResult<T> {
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+}
+
+/** The cover of each collection: the first image of its first public product. One query for the page. */
+async function withCovers<T extends { id: string }>(
+  tx: Executor,
+  rows: T[],
+): Promise<(T & { coverImage: ImageRecord | null })[]> {
+  if (rows.length === 0) return [];
+  const covers = await tx
+    .selectDistinctOn([productCollections.collectionId], {
+      collectionId: productCollections.collectionId,
+      storageKey: productMedia.storageKey,
+      altText: productMedia.altText,
+      widthPx: productMedia.widthPx,
+      heightPx: productMedia.heightPx,
+    })
+    .from(productCollections)
+    .innerJoin(products, eq(products.id, productCollections.productId))
+    .innerJoin(productMedia, eq(productMedia.productId, products.id))
+    .leftJoin(productVariants, eq(productVariants.id, productMedia.variantId))
+    .where(
+      and(
+        inArray(
+          productCollections.collectionId,
+          rows.map((row) => row.id),
+        ),
+        isPublished(products.status),
+        hasPublishedVariant(tx),
+        eq(productMedia.mediaType, "image"),
+        or(isNull(productMedia.variantId), isPublished(productVariants.status)),
+      ),
+    )
+    .orderBy(
+      productCollections.collectionId,
+      productCollections.position,
+      productCollections.productId,
+      productMedia.position,
+      productMedia.id,
+    );
+  const byCollection = new Map(
+    covers.map(({ collectionId, ...image }) => [collectionId, image] as const),
+  );
+  return rows.map((row) => ({ ...row, coverImage: byCollection.get(row.id) ?? null }));
 }
 
 export type SummaryBase = Pick<
@@ -340,6 +392,7 @@ export function createCatalogRepository(orm: Orm): CatalogRepository {
             lengthMm: productVariants.lengthMm,
             pricePaise: productVariants.pricePaise,
             hasStock,
+            fewLeft,
           })
           .from(productVariants)
           .leftJoin(inventoryLevels, eq(inventoryLevels.variantId, productVariants.id))
@@ -422,7 +475,8 @@ export function createCatalogRepository(orm: Orm): CatalogRepository {
           )
           .orderBy(asc(collections.position), asc(collections.id))
           .limit(limit + 1);
-        return toPage(rows, limit);
+        const page = toPage(rows, limit);
+        return { rows: await withCovers(tx, page.rows), hasMore: page.hasMore };
       }, SNAPSHOT);
     },
 
@@ -461,8 +515,9 @@ export function createCatalogRepository(orm: Orm): CatalogRepository {
           limit,
         );
 
+        const [covered] = await withCovers(tx, [collection]);
         return {
-          collection,
+          collection: covered ?? { ...collection, coverImage: null },
           products: { rows: await withSummaryDetails(tx, page.rows), hasMore: page.hasMore },
         };
       }, SNAPSHOT);

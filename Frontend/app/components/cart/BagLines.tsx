@@ -39,6 +39,8 @@ function Line({
       : undefined;
   const problem = outcome !== undefined && !outcome.ok ? outcome.message : null;
 
+  // Under the page's h1, or under the drawer's own h2.
+  const Name = density === "page" ? "h2" : "h3";
   return (
     <li
       aria-busy={pending !== undefined}
@@ -57,7 +59,7 @@ function Line({
 
       <div className="flex min-w-0 flex-col">
         <div className="flex items-start justify-between gap-x-4">
-          <h3 className="text-small font-medium text-espresso">
+          <Name className="text-small font-medium text-espresso">
             <Link
               to={line.href}
               onClick={onNavigate}
@@ -65,7 +67,7 @@ function Line({
             >
               {line.name}
             </Link>
-          </h3>
+          </Name>
           <p
             className={`shrink-0 text-small font-medium tabular-nums ${pending === undefined ? "text-espresso" : "text-muted"}`}
           >
@@ -190,7 +192,7 @@ export function BagSummary({ bag }: { bag: Bag }) {
       </p>
       {bag.demonstration ? (
         <p className="mt-1 text-label text-muted">
-          Photographs are demonstration images.{" "}
+          Demonstration pieces and images: nothing here is for sale.{" "}
           <Link to="/image-credits" className="underline underline-offset-4 hover:text-espresso">
             Image credits
           </Link>
@@ -205,7 +207,7 @@ export function BagEmpty({ onNavigate }: { onNavigate?: () => void }) {
     <div className="py-14 text-center">
       <p className="font-serif text-heading text-espresso">Your bag is empty.</p>
       <ActionLink to="/shop" onClick={onNavigate} className="mt-5">
-        Explore Rugs
+        Explore the shop
       </ActionLink>
     </div>
   );

@@ -18,6 +18,10 @@ export default [
   route("privacy", "routes/legal.tsx", { id: "privacy" }),
   route("terms", "routes/legal.tsx", { id: "terms" }),
   route("cookies", "routes/legal.tsx", { id: "cookies" }),
+  // For search engines and hosting (Phase 10): generated, never hand-kept.
+  route("sitemap.xml", "routes/sitemap.ts"),
+  route("robots.txt", "routes/robots.ts"),
+  route("healthz", "routes/healthz.ts"),
   // Resource route: JSON suggestions for the header's search field.
   route("search-suggestions", "routes/search-suggestions.ts"),
   // The shopping bag (Phase 07). Private: never cached, never indexed.

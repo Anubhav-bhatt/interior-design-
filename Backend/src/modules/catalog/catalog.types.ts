@@ -63,6 +63,8 @@ export interface Variant {
   lengthMm: number;
   price: Money;
   availability: Availability;
+  /** Available now, but only a few are left. How many is not published. */
+  lowStock: boolean;
 }
 
 export interface MediaItem extends Image {
@@ -97,6 +99,8 @@ export interface CollectionSummary {
   slug: string;
   name: string;
   description: string;
+  /** The first image of the collection's first product; null when there is none. */
+  coverImage: Image | null;
 }
 
 export interface PageInfo {

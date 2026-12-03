@@ -21,7 +21,27 @@ export interface NewEnquiry {
   budget: string | null;
   preferredContact: "email" | "phone";
   phone: string | null;
-  message: string;
+  /** Null only for a consultation request. */
+  message: string | null;
+  requestType:
+    | "project_enquiry"
+    | "design_consultation"
+    | "site_visit"
+    | "studio_appointment"
+    | "online_consultation";
+  services: readonly (
+    | "residential_design"
+    | "commercial_design"
+    | "renovation"
+    | "interior_architecture"
+    | "space_planning"
+    | "furniture_lighting_styling"
+  )[];
+  propertySize:
+    "under_500" | "500_to_1000" | "1000_to_2000" | "2000_to_4000" | "over_4000" | "not_sure" | null;
+  /** YYYY-MM-DD and HH:MM, in Indian Standard Time: what the sender would prefer. */
+  preferredDate: string | null;
+  preferredTime: string | null;
 }
 
 export interface EnquiryRepository {
@@ -44,7 +64,9 @@ export function createEnquiryRepository(orm: Orm): EnquiryRepository {
       const result = await orm.execute(sql`
         INSERT INTO enquiries (
           submission_id, name, email, project_type, location, timeline,
-          budget, preferred_contact, phone, message, consented_at
+          budget, preferred_contact, phone, message,
+          request_type, services, property_size, preferred_date, preferred_time,
+          consented_at
         )
         VALUES (
           ${enquiry.submissionId}::uuid,
@@ -57,6 +79,11 @@ export function createEnquiryRepository(orm: Orm): EnquiryRepository {
           ${enquiry.preferredContact}::enquiry_contact_method,
           ${enquiry.phone},
           ${enquiry.message},
+          ${enquiry.requestType}::enquiry_request_type,
+          ${`{${enquiry.services.join(",")}}`}::enquiry_service[],
+          ${enquiry.propertySize}::enquiry_property_size,
+          ${enquiry.preferredDate}::date,
+          ${enquiry.preferredTime}::time,
           now()
         )
         ON CONFLICT DO NOTHING`);

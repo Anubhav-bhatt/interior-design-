@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { MailerSettings } from "../lib/mailer.ts";
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -42,9 +44,27 @@ const envSchema = z
       .min(1)
       .max(24 * 90)
       .default(24 * 30),
-    /** `outbox` writes messages to local files (development and tests only); `disabled` sends nothing. */
-    MAIL_TRANSPORT: z.enum(["outbox", "disabled"]).optional(),
+    /**
+     * `outbox` writes messages to local files (development and tests only);
+     * `disabled` sends nothing; `resend` delivers through Resend and needs
+     * RESEND_API_KEY and MAIL_FROM.
+     */
+    MAIL_TRANSPORT: z.enum(["outbox", "disabled", "resend"]).optional(),
     MAIL_OUTBOX_DIR: z.string().min(1).optional(),
+    /** The provider's key. A secret: only ever in the environment. */
+    RESEND_API_KEY: z
+      .string()
+      .regex(/^re_[A-Za-z0-9_]{8,}$/, "Must be a Resend API key")
+      .optional(),
+    /** The sender, on a domain verified with the provider: an address, or `Name <address>`. */
+    MAIL_FROM: z
+      .string()
+      .max(320)
+      .regex(
+        /^(?:[^<>@\r\n]+ <[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>|[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)$/,
+        "Must be an email address, or a name and an address like Studio <enquiries@studio.example>",
+      )
+      .optional(),
     // --- Enquiry notifications (Phase 09) ---
     /** The studio inbox told about each new enquiry. No default: nothing is sent until it is set. */
     STUDIO_NOTIFICATION_EMAIL: z.email().max(254).optional(),
@@ -56,6 +76,17 @@ const envSchema = z
         path: ["DATABASE_URL"],
         message: "Required when DATABASE_REQUIRED is true",
       });
+    }
+    if (env.MAIL_TRANSPORT === "resend") {
+      for (const name of ["RESEND_API_KEY", "MAIL_FROM"] as const) {
+        if (env[name] === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: "Required when MAIL_TRANSPORT is resend",
+          });
+        }
+      }
     }
     if (env.NODE_ENV === "production") {
       if (env.PUBLIC_SITE_URL?.startsWith("https://") !== true) {
@@ -136,9 +167,11 @@ export interface AuthConfig {
 }
 
 export interface MailConfig {
-  readonly transport: "outbox" | "disabled";
+  readonly transport: "outbox" | "disabled" | "resend";
   /** Directory the outbox transport writes to. */
   readonly outboxDir: string;
+  /** How to build the mailer (lib/mailer.ts). Holds the provider's key: never log it. */
+  readonly settings: MailerSettings;
   /** Where new-enquiry notifications go; null until the studio provides an address. */
   readonly studioNotificationEmail: string | null;
 }
@@ -169,6 +202,18 @@ export function loadConfig(source: Record<string, string | undefined> = process.
   }
 
   const env = result.data;
+  const mailTransport =
+    env.MAIL_TRANSPORT ?? (env.NODE_ENV === "production" ? "disabled" : "outbox");
+  const outboxDir = env.MAIL_OUTBOX_DIR ?? DEFAULT_OUTBOX_DIR;
+  const mailerSettings = (): MailerSettings => {
+    if (mailTransport === "outbox") return { transport: "outbox", outboxDir };
+    if (mailTransport === "disabled") return { transport: "disabled" };
+    // The schema requires both when this transport is chosen.
+    return {
+      transport: "resend",
+      resend: { apiKey: env.RESEND_API_KEY ?? "", from: env.MAIL_FROM ?? "" },
+    };
+  };
   // Development default: the storefront's Vite dev server.
   const publicSiteUrl = env.PUBLIC_SITE_URL ?? "http://localhost:5173";
   return Object.freeze({
@@ -203,8 +248,9 @@ export function loadConfig(source: Record<string, string | undefined> = process.
       absoluteTimeoutMs: env.SESSION_ABSOLUTE_TIMEOUT_HOURS * HOUR_MS,
     }),
     mail: Object.freeze({
-      transport: env.MAIL_TRANSPORT ?? (env.NODE_ENV === "production" ? "disabled" : "outbox"),
-      outboxDir: env.MAIL_OUTBOX_DIR ?? DEFAULT_OUTBOX_DIR,
+      transport: mailTransport,
+      outboxDir,
+      settings: mailerSettings(),
       studioNotificationEmail: env.STUDIO_NOTIFICATION_EMAIL ?? null,
     }),
   });

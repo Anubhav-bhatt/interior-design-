@@ -6,15 +6,19 @@ import {
   creditsMarkdown,
   CREDITS_PATH,
   cropBox,
+  parseRenderName,
   readManifest,
+  readRenders,
+  RENDER_ALT,
   verifyManifest,
 } from "../scripts/media";
 
 const manifest = readManifest();
+const renders = readRenders();
 
 describe("media manifest and served images", () => {
   it("every served image exists, decodes, matches its checksum and dimensions, and has no metadata; nothing unlisted is served", async () => {
-    expect(await verifyManifest(manifest)).toEqual([]);
+    expect(await verifyManifest(manifest, renders)).toEqual([]);
   }, 60_000);
 
   it("has unique keys and records licence evidence for every asset", () => {
@@ -43,7 +47,7 @@ describe("media manifest and served images", () => {
   });
 
   it("keeps the human-readable credits record in step with the manifest", () => {
-    expect(readFileSync(CREDITS_PATH, "utf8")).toBe(creditsMarkdown(manifest));
+    expect(readFileSync(CREDITS_PATH, "utf8")).toBe(creditsMarkdown(manifest, renders));
   });
 
   it("crops to the requested aspect around the focus point, inside the image", () => {
@@ -71,5 +75,50 @@ describe("media manifest and served images", () => {
       width: 2000,
       height: 2500,
     });
+  });
+});
+
+describe("demonstration images", () => {
+  it("says in every description that the picture is computer-generated", () => {
+    expect(renders.assets.length).toBeGreaterThanOrEqual(Object.keys(renders.pieces).length);
+    for (const asset of renders.assets) {
+      expect(asset.key).toMatch(/^demo\/pieces\/[a-z0-9-]+\.jpg$/);
+      expect(asset.alt.startsWith(RENDER_ALT), asset.key).toBe(true);
+    }
+  });
+
+  it("has a picture of every piece, and never the same picture twice", () => {
+    for (const piece of Object.keys(renders.pieces)) {
+      expect(
+        renders.assets.some((asset) => asset.key.startsWith(`demo/pieces/${piece}-`)),
+        piece,
+      ).toBe(true);
+    }
+    const originals = renders.assets.map((asset) => asset.original.sha256);
+    expect(new Set(originals).size).toBe(originals.length);
+  });
+
+  it("gives every picture the same proportions", () => {
+    for (const asset of renders.assets) {
+      const { width, height } = asset.original;
+      expect(Math.abs(width / height - 4 / 5), asset.key).toBeLessThan(0.01);
+    }
+  });
+
+  it("reads a piece, a colour and a view from a file name, and nothing else", () => {
+    const pieces = ["moon", "moon-rug"];
+    expect(parseRenderName("demo-moon-rug-smoked-oak-detail.jpg", pieces)).toEqual({
+      piece: "moon-rug",
+      colour: "smoked-oak",
+      detail: true,
+    });
+    expect(parseRenderName("demo-moon-ivory.jpg", pieces)).toEqual({
+      piece: "moon",
+      colour: "ivory",
+      detail: false,
+    });
+    for (const name of ["demo-chair-ivory.jpg", "moon-ivory.jpg", "demo-moon-ivory.png"]) {
+      expect(parseRenderName(name, pieces), name).toBeNull();
+    }
   });
 });

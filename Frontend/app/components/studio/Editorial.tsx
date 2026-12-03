@@ -111,13 +111,20 @@ export function DraftNote({ children }: { children: ReactNode }) {
   );
 }
 
-/** The closing invitation used at the foot of studio pages. */
+/** The closing invitation used at the foot of studio pages: one sentence, one way on. */
 export function EnquiryBand({
   heading = "Have a space in mind?",
   body = "Tell us about the rooms, the people who will use them and what you hope they will feel like.",
+  action = "Request a consultation",
+  to = "/contact",
+  also,
 }: {
   heading?: string;
   body?: string;
+  action?: string;
+  to?: string;
+  /** A second, equally quiet way on. */
+  also?: { action: string; to: string };
 }) {
   return (
     <section aria-labelledby="enquiry-band-heading" className="bg-stone">
@@ -135,7 +142,10 @@ export function EnquiryBand({
           className="space-y-6 md:col-span-4 md:col-start-9"
         >
           <p className="text-body text-graphite">{body}</p>
-          <TextAction to="/contact">Discuss a project</TextAction>
+          <div className="flex flex-col items-start gap-5">
+            <TextAction to={to}>{action}</TextAction>
+            {also !== undefined && <TextAction to={also.to}>{also.action}</TextAction>}
+          </div>
         </div>
       </div>
     </section>

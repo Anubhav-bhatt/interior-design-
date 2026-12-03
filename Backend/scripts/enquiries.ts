@@ -7,6 +7,7 @@
  *   npm run enquiries --workspace Backend -- export --out ~/enquiries.csv [--status …]
  *   npm run enquiries --workspace Backend -- notify [--watch]
  *   npm run enquiries --workspace Backend -- retry-failed
+ *   npm run enquiries --workspace Backend -- status [--max-age 60]
  *
  * Safeguards:
  * - It connects with MIGRATION_DATABASE_URL (or DATABASE_URL): the
@@ -18,6 +19,12 @@
  *   the repository (where it could be committed).
  * - `notify` sends the studio's pending notifications (see
  *   src/modules/enquiry/enquiry.notifications.ts); it prints counts only.
+ *
+ * For a scheduler (exit code 1 means somebody should look):
+ * - `notify` exits 1 when a notification failed for the last time, or when
+ *   production cannot send at all (no address, no provider, refused);
+ * - `status` exits 1 when any notification has failed, or one has waited longer
+ *   than --max-age minutes. It prints counts only, never personal data.
  */
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -26,10 +33,13 @@ import path from "node:path";
 import pg from "pg";
 
 import { loadConfig } from "../src/config/env.ts";
-import { createDisabledMailer, createOutboxMailer } from "../src/lib/mailer.ts";
+import { createMailer } from "../src/lib/mailer.ts";
 import {
   dispatchEnquiryNotifications,
+  PROPERTY_SIZE_LABELS,
+  REQUEST_LABELS,
   retryFailedNotifications,
+  SERVICE_LABELS,
   type DispatchReport,
 } from "../src/modules/enquiry/enquiry.notifications.ts";
 import {
@@ -37,6 +47,7 @@ import {
   exportEnquiries,
   findEnquiries,
   listEnquiries,
+  notificationHealth,
   setEnquiryStatus,
   toCsv,
   type EnquiryStatus,
@@ -57,7 +68,8 @@ const option = (name: string): string | undefined => {
   return index === -1 ? undefined : args[index + 1];
 };
 const positional = args.filter(
-  (arg, index) => !arg.startsWith("--") && !/^--(status|limit|out)$/.test(args[index - 1] ?? ""),
+  (arg, index) =>
+    !arg.startsWith("--") && !/^--(status|limit|out|max-age)$/.test(args[index - 1] ?? ""),
 );
 
 const config = loadConfig();
@@ -86,6 +98,12 @@ function describe(report: DispatchReport): string {
   if (report.blocked === "no_provider") {
     return `Not sent: no email provider is configured (MAIL_TRANSPORT=disabled). ${report.waiting} notification(s) waiting.`;
   }
+  if (report.blocked === "provider_refused") {
+    return `Stopped: the email provider refused the key or the sender's domain. Sent ${report.sent}; ${report.waiting} notification(s) waiting.`;
+  }
+  if (report.blocked === "provider_busy") {
+    return `Stopped: the email provider's sending limit was reached. Sent ${report.sent}; ${report.waiting} notification(s) waiting for the next run.`;
+  }
   return `Sent ${report.sent}; retrying later ${report.retrying}; failed ${report.failed}; still waiting ${report.waiting}.`;
 }
 
@@ -109,6 +127,7 @@ try {
             row.reference,
             date(row.createdAt),
             row.status.padEnd(8),
+            (REQUEST_LABELS[row.requestType] ?? "Project enquiry").padEnd(22),
             row.projectType.padEnd(11),
             (row.location ?? "—").slice(0, 24).padEnd(24),
             `${row.name} <${row.email}>`,
@@ -128,17 +147,29 @@ try {
             `Reference:          ${record.reference}`,
             `Received:           ${date(record.createdAt)}`,
             `Status:             ${record.status}`,
+            `Asked for:          ${REQUEST_LABELS[record.requestType] ?? "Project enquiry"}`,
+            ...(record.preferredDate === null
+              ? []
+              : [
+                  `Preferred date:     ${record.preferredDate}, ${record.preferredTime === null ? "any time" : `${record.preferredTime} IST`} (a request, not a confirmed appointment)`,
+                ]),
             `Name:               ${record.name}`,
             `Email:              ${record.email}`,
             `Preferred contact:  ${record.preferredContact}${record.phone === null ? "" : ` (${record.phone})`}`,
             `Kind of space:      ${record.projectType}`,
             `Location:           ${record.location ?? "—"}`,
+            ...(record.requestType === "project_enquiry"
+              ? []
+              : [
+                  `Services:           ${record.services.map((item) => SERVICE_LABELS[item] ?? item).join(", ") || "—"}`,
+                  `Property size:      ${PROPERTY_SIZE_LABELS[record.propertySize ?? ""] ?? "—"}`,
+                ]),
             `Timing:             ${record.timeline ?? "—"}`,
             `Budget:             ${record.budget ?? "—"}`,
             `Consent given:      ${date(record.consentedAt)}`,
             `Notification:       ${record.notification ?? "none"}${record.notificationSentAt === null ? "" : `, sent ${date(record.notificationSentAt)}`}${record.notificationError === null ? "" : `, last error ${record.notificationError}`}`,
             "",
-            record.message,
+            record.message ?? "(no description given)",
             "",
           ].join("\n"),
         );
@@ -180,14 +211,14 @@ try {
       break;
     }
     case "notify": {
-      const mailer =
-        config.mail.transport === "outbox"
-          ? createOutboxMailer(config.mail.outboxDir)
-          : createDisabledMailer();
+      const mailer = createMailer(config.mail.settings);
       const recipient = config.mail.studioNotificationEmail;
       const runOnce = async (): Promise<void> => {
         const report = await dispatchEnquiryNotifications(pool, mailer, { recipient });
         console.log(`${new Date().toISOString()}  ${describe(report)}`);
+        // A sending limit passes by itself; everything else here needs somebody to look.
+        const cannotSend = report.blocked !== null && report.blocked !== "provider_busy";
+        if (report.failed > 0 || (config.env === "production" && cannotSend)) process.exitCode = 1;
       };
       await runOnce();
       if (flag("watch")) {
@@ -205,9 +236,21 @@ try {
       );
       break;
     }
+    case "status": {
+      const maxAge = Number(option("max-age") ?? 60);
+      if (!Number.isInteger(maxAge) || maxAge < 1)
+        fail("--max-age must be a whole number of minutes.");
+      const health = await notificationHealth(pool);
+      const late = (health.oldestPendingMinutes ?? 0) > maxAge;
+      console.log(
+        `Notifications: ${health.pending} pending (oldest ${health.oldestPendingMinutes === null ? "—" : `${health.oldestPendingMinutes} min`}), ${health.failed} failed, ${health.sent} sent. ${late || health.failed > 0 ? "NEEDS ATTENTION" : "OK"}`,
+      );
+      if (late || health.failed > 0) process.exitCode = 1;
+      break;
+    }
     default:
       fail(
-        "Usage: enquiries list|show|mark|export|notify|retry-failed (see the top of scripts/enquiries.ts).",
+        "Usage: enquiries list|show|mark|export|notify|retry-failed|status (see the top of scripts/enquiries.ts).",
       );
   }
 } catch (error) {

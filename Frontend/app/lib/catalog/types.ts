@@ -61,6 +61,16 @@ export interface ProductCardModel {
   imageAlt: string;
 }
 
+/** What a collection card needs. Built on the server. */
+export interface CollectionCardModel {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  image: ResolvedImage | null;
+  imageAlt: string;
+}
+
 /** One page of a cursor-paginated list, as returned by a route loader. */
 export interface ProductPage {
   products: ProductCardModel[];

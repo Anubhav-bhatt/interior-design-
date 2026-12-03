@@ -22,6 +22,10 @@ export interface EnquirySummary {
   email: string;
   projectType: string;
   location: string | null;
+  requestType: string;
+  /** What the sender would prefer (IST); never a confirmed appointment. */
+  preferredDate: string | null;
+  preferredTime: string | null;
   notification: "pending" | "sent" | "failed" | null;
 }
 
@@ -30,7 +34,9 @@ export interface EnquiryRecord extends EnquirySummary {
   budget: string | null;
   preferredContact: string;
   phone: string | null;
-  message: string;
+  services: string[];
+  propertySize: string | null;
+  message: string | null;
   consentedAt: Date;
   notificationAttempts: number | null;
   notificationError: string | null;
@@ -41,6 +47,10 @@ const SELECT = `
   SELECT e.reference, e.created_at AS "createdAt", e.status::text AS status, e.name, e.email,
          e.project_type::text AS "projectType", e.location, e.timeline::text AS timeline,
          e.budget, e.preferred_contact::text AS "preferredContact", e.phone, e.message,
+         e.request_type::text AS "requestType", e.services::text[] AS services,
+         e.property_size::text AS "propertySize",
+         to_char(e.preferred_date, 'YYYY-MM-DD') AS "preferredDate",
+         to_char(e.preferred_time, 'HH24:MI') AS "preferredTime",
          e.consented_at AS "consentedAt",
          n.status::text AS notification, n.attempts AS "notificationAttempts",
          n.last_error AS "notificationError", n.sent_at AS "notificationSentAt"
@@ -65,7 +75,7 @@ export async function listEnquiries(
     [status, Math.max(1, Math.min(limit, 1000))],
   );
   return rows.map(
-    ({ reference, createdAt, status: s, name, email, projectType, location, notification }) => ({
+    ({
       reference,
       createdAt,
       status: s,
@@ -73,6 +83,21 @@ export async function listEnquiries(
       email,
       projectType,
       location,
+      requestType,
+      preferredDate,
+      preferredTime,
+      notification,
+    }) => ({
+      reference,
+      createdAt,
+      status: s,
+      name,
+      email,
+      projectType,
+      location,
+      requestType,
+      preferredDate,
+      preferredTime,
       notification,
     }),
   );
@@ -131,6 +156,27 @@ export async function exportEnquiries(
   return rows;
 }
 
+export interface NotificationHealth {
+  pending: number;
+  failed: number;
+  sent: number;
+  /** How long the oldest pending notification has been waiting, in whole minutes; null when none is. */
+  oldestPendingMinutes: number | null;
+}
+
+/** Counts only: no names, addresses or messages. For monitoring. */
+export async function notificationHealth(pool: pg.Pool): Promise<NotificationHealth> {
+  const { rows } = await pool.query<NotificationHealth>(
+    `SELECT count(*) FILTER (WHERE status = 'pending')::int AS pending,
+            count(*) FILTER (WHERE status = 'failed')::int AS failed,
+            count(*) FILTER (WHERE status = 'sent')::int AS sent,
+            floor(extract(epoch FROM now() - min(created_at) FILTER (WHERE status = 'pending')) / 60)::int
+              AS "oldestPendingMinutes"
+       FROM enquiry_notifications`,
+  );
+  return rows[0] ?? { pending: 0, failed: 0, sent: 0, oldestPendingMinutes: null };
+}
+
 const CSV_COLUMNS = [
   "reference",
   "createdAt",
@@ -139,8 +185,13 @@ const CSV_COLUMNS = [
   "email",
   "preferredContact",
   "phone",
+  "requestType",
+  "preferredDate",
+  "preferredTime",
   "projectType",
   "location",
+  "propertySize",
+  "services",
   "timeline",
   "budget",
   "message",
@@ -152,8 +203,15 @@ const CSV_COLUMNS = [
  * opening the export cannot run anything a sender typed.
  */
 export function toCsv(records: readonly EnquiryRecord[]): string {
-  const cell = (value: string | number | Date | null): string => {
-    let text = value instanceof Date ? value.toISOString() : value === null ? "" : value.toString();
+  const cell = (value: string | number | Date | readonly string[] | null): string => {
+    let text =
+      value instanceof Date
+        ? value.toISOString()
+        : value === null
+          ? ""
+          : typeof value === "object"
+            ? value.join("; ")
+            : value.toString();
     if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
     return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };

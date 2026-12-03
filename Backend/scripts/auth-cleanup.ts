@@ -7,10 +7,12 @@
  *
  * Meant to run on a schedule (for example hourly) with the migration role,
  * which may delete security events; the API's runtime role may not.
- * Prints counts only, never identities or tokens.
+ * Prints counts only, never identities or tokens. Runs one at a time: if
+ * another run is still going, this one says so and ends without doing anything.
  */
 import { loadConfig } from "../src/config/env.ts";
 import { createDatabase } from "../src/db/database.ts";
+import { withJobLock } from "../src/db/job-lock.ts";
 import { createCartRepository } from "../src/db/repositories/cart.repository.ts";
 import { createIdentityRepository } from "../src/db/repositories/identity.repository.ts";
 import { createLogger } from "../src/lib/logger.ts";
@@ -29,12 +31,19 @@ const database = createDatabase(
   createLogger("silent"),
 );
 try {
-  const removed = await createIdentityRepository(database.orm).cleanup({
-    idleMs: config.auth.idleTimeoutMs,
-    eventRetentionDays: EVENT_RETENTION_DAYS,
+  const outcome = await withJobLock(url, "cleanup", async () => {
+    const removed = await createIdentityRepository(database.orm).cleanup({
+      idleMs: config.auth.idleTimeoutMs,
+      eventRetentionDays: EVENT_RETENTION_DAYS,
+    });
+    const guestCarts = await createCartRepository(database.orm).deleteExpiredGuestCarts();
+    return { ...removed, guestCarts };
   });
-  const guestCarts = await createCartRepository(database.orm).deleteExpiredGuestCarts();
-  console.log(`Removed: ${JSON.stringify({ ...removed, guestCarts })}`);
+  console.log(
+    outcome.ran
+      ? `Removed: ${JSON.stringify(outcome.result)}`
+      : "Another clean-up is still running; nothing was done.",
+  );
 } finally {
   await database.close();
 }

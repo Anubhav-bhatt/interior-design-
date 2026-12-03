@@ -7,6 +7,8 @@ import {
   type ShouldRevalidateFunctionArgs,
 } from "react-router";
 
+import { DemonstrationNotice } from "~/components/catalog/DemonstrationNotice";
+import { ProductCard } from "~/components/catalog/ProductCard";
 import { AddToBag } from "~/components/product/AddToBag";
 import { ProductSpecifications, SizeGuide } from "~/components/product/ProductSpecifications";
 import { ProductGallery, type GalleryItem } from "~/components/product/ProductGallery";
@@ -24,7 +26,9 @@ import {
   formatSize,
   summarise,
 } from "~/lib/catalog/format";
-import { failAsResponse } from "~/lib/catalog/loaders.server";
+import { isDemonstration } from "~/lib/catalog/demonstration";
+import { failAsResponse, toCardModel } from "~/lib/catalog/loaders.server";
+import type { ProductCardModel } from "~/lib/catalog/types";
 import { selectVariant } from "~/lib/catalog/variants";
 import { priceFontPreload } from "~/lib/fonts";
 import { resolveImage } from "~/lib/media/resolve.server";
@@ -45,7 +49,33 @@ interface GalleryImage extends GalleryItem {
   variantId: string | null;
 }
 
-/** The product, its public variants and its resolved images, in a single API request. */
+/** How many other pieces of the collection are shown with a product. */
+const RELATED = 4;
+
+/**
+ * Other pieces from the product's first collection, starting after the product
+ * itself so each page shows different neighbours. Only a suggestion: when it
+ * cannot be read, the product page is simply shown without it.
+ */
+async function relatedTo(
+  request: Request,
+  product: { slug: string; collections: { slug: string; name: string }[] },
+): Promise<{ name: string; slug: string; products: ProductCardModel[] } | null> {
+  const [collection] = product.collections;
+  if (collection === undefined) return null;
+  try {
+    const { data: found } = await catalogFor(request).getCollection(collection.slug, null);
+    const at = found.products.findIndex((item) => item.slug === product.slug);
+    const others = [...found.products.slice(at + 1), ...found.products.slice(0, Math.max(at, 0))];
+    return others.length === 0
+      ? null
+      : { ...collection, products: others.slice(0, RELATED).map(toCardModel) };
+  } catch {
+    return null;
+  }
+}
+
+/** The product, its public variants and its resolved images, in one API request, with a few pieces to go with it. */
 export async function loader({ params, request }: Route.LoaderArgs) {
   try {
     const { media, ...product } = await catalogFor(request).getProduct(params.slug);
@@ -58,7 +88,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
         alt: item.alt,
         image: resolveImage(item),
       }));
-    return { product, images };
+    return { product, images, related: await relatedTo(request, product) };
   } catch (error) {
     failAsResponse(error);
   }
@@ -109,6 +139,7 @@ const crumbsFor = (product: { slug: string; name: string }): Crumb[] => [
 
 export const meta: Route.MetaFunction = ({ loaderData, matches }) => {
   const { product, images } = loaderData;
+  const demonstration = isDemonstration(product.slug);
   const origin = originFrom(matches);
   const facts = describeProduct(
     product.specifications.materials,
@@ -127,18 +158,24 @@ export const meta: Route.MetaFunction = ({ loaderData, matches }) => {
       origin,
       path: `/products/${product.slug}`,
       type: "product",
+      noIndex: demonstration,
     }),
     breadcrumbStructuredData(origin, crumbsFor(product)),
-    productStructuredData({
-      origin,
-      slug: product.slug,
-      name: product.name,
-      description: product.description,
-      price: product.price,
-      variantCount: product.variants.length,
-      availability: product.availability,
-      images: images.flatMap((item) => (item.image === null ? [] : [item.image.zoomSrc])),
-    }),
+    // A demonstration piece is not offered to anybody, search engines included.
+    ...(demonstration
+      ? []
+      : [
+          productStructuredData({
+            origin,
+            slug: product.slug,
+            name: product.name,
+            description: product.description,
+            price: product.price,
+            variantCount: product.variants.length,
+            availability: product.availability,
+            images: images.flatMap((item) => (item.image === null ? [] : [item.image.zoomSrc])),
+          }),
+        ]),
   ];
 };
 
@@ -156,7 +193,7 @@ function galleryFor(
 }
 
 export default function Product() {
-  const { product, images } = useLoaderData<typeof loader>();
+  const { product, images, related } = useLoaderData<typeof loader>();
   const added = useActionData<typeof action>();
   const [searchParams] = useSearchParams();
   const selection = selectVariant(product.variants, searchParams.get("variant"));
@@ -218,6 +255,7 @@ export default function Product() {
                 }`}
               />
               {AVAILABILITY_LABEL[selected.availability]}
+              {selected.lowStock ? " · only a few left" : null}
               <span className="sr-only">
                 {" "}
                 · {selected.color.name}, {size.metric}
@@ -255,7 +293,7 @@ export default function Product() {
 
           <div className="mt-6 border-t border-line">
             <ProductSpecifications specifications={product.specifications} selected={selected} />
-            <SizeGuide sizes={selection.sizes} />
+            {selection.sizes.length > 1 ? <SizeGuide sizes={selection.sizes} /> : null}
           </div>
 
           {product.collections.length === 0 ? null : (
@@ -274,8 +312,35 @@ export default function Product() {
               ))}
             </p>
           )}
+          {isDemonstration(product.slug) ? <DemonstrationNotice className="mt-6" /> : null}
         </div>
       </div>
+
+      {related === null ? null : (
+        <section
+          aria-labelledby="related-heading"
+          className="mt-20 border-t border-line px-gutter pt-10 md:mt-28 md:px-0 md:pt-14"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
+            <h2 id="related-heading" className="font-serif text-title font-light text-espresso">
+              From {related.name}
+            </h2>
+            <Link
+              to={`/collections/${related.slug}`}
+              className="link-draw text-small text-espresso"
+            >
+              View the collection
+            </Link>
+          </div>
+          <ul className="mt-8 grid grid-cols-2 gap-x-3 gap-y-10 sm:gap-x-5 md:mt-10 md:grid-cols-4 md:gap-x-8">
+            {related.products.map((item) => (
+              <li key={item.id}>
+                <ProductCard product={item} load="lazy" heading="h3" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
