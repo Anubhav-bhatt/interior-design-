@@ -453,7 +453,7 @@ npm run start:frontend   # SSR server on PORT (default 3000); SITE_URL is requir
 SITE_URL=http://localhost:3000 npm run start:frontend
 ```
 
-Apply migrations before starting a new version (`npm run db:migrate`, or `node Backend/dist/db/migrate.js up` from compiled output). `start:*` run the compiled output and are separate from `dev`. The frontend server must run from the `Frontend/` directory (the npm script does this) so it finds `build/client/images`. Both read `PORT`, so set it per process. In production only the storefront needs to be public: browsers never call the API. `GET /healthz` says the storefront is up without touching the API.
+Apply migrations before starting a new version (`npm run db:migrate`, or `node Backend/dist/db/migrate.js up` from compiled output). `start:*` run the compiled output and are separate from `dev`. The frontend server must run from the `Frontend/` directory (the npm script does this) so it can serve `build/client`; which pictures exist is part of the build, so rebuild after adding any. Both read `PORT`, so set it per process. In production only the storefront needs to be public: browsers never call the API. `GET /healthz` says the storefront is up without touching the API.
 
 Nothing is deployed. Hosting, environment, migration, jobs, backups, monitoring and the launch checklist are in [LAUNCH.md](LAUNCH.md).
 

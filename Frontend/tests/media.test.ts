@@ -5,7 +5,9 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { isValidAssetKey } from "~/lib/media/keys";
+import { listLocalMedia } from "~/lib/media/local-files.server";
 import {
+  indexFiles,
   indexLocalMedia,
   resolveCloudinaryImage,
   resolveImage,
@@ -124,6 +126,16 @@ describe("local provider", () => {
   it("returns null when nothing exists for the key, so the placeholder is shown", () => {
     expect(resolveLocalImage(ref("synthetic/synthetic-plain-weave/front.jpg"), index)).toBeNull();
     expect(resolveLocalImage(ref("products/plain-weave/back.jpg"), index)).toBeNull();
+  });
+
+  it("gives the same index from a list of files, which is what a production build carries", () => {
+    const files = listLocalMedia(directory);
+
+    expect(files).toEqual([...files].sort());
+    expect(files).toContain("products/plain-weave/front.w480.avif");
+    expect(files.filter((file) => file.startsWith("/") || file.includes("\\"))).toEqual([]);
+    expect(indexFiles(files)).toEqual(index);
+    expect(listLocalMedia(path.join(directory, "missing"))).toEqual([]);
   });
 
   it("returns an empty index for a directory that does not exist", () => {

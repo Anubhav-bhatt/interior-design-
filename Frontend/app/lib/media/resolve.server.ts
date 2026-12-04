@@ -1,9 +1,9 @@
-import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import type { ImageCredit, ResolvedImage } from "../catalog/types";
 import { getServerConfig } from "../config.server";
 import { isValidAssetKey } from "./keys";
+import { listLocalMedia } from "./local-files.server";
 import { manifestEntry } from "./manifest.server";
 
 /*
@@ -59,16 +59,14 @@ interface LocalIndex {
 
 /** Lists what exists in a media directory. Never follows a key into the file system. */
 export function indexLocalMedia(directory: string): LocalIndex {
+  return indexFiles(listLocalMedia(directory));
+}
+
+/** The same index, from file paths relative to the media directory. */
+export function indexFiles(files: readonly string[]): LocalIndex {
   const index: LocalIndex = { originals: new Set(), derivatives: new Map() };
-  if (!existsSync(directory)) return index;
 
-  for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const relative = path
-      .relative(directory, path.join(entry.parentPath, entry.name))
-      .split(path.sep)
-      .join("/");
-
+  for (const relative of files) {
     const match = DERIVATIVE.exec(relative);
     if (match === null) {
       index.originals.add(relative);
@@ -131,28 +129,28 @@ export function resolveLocalImage(image: ImageRef, index: LocalIndex): ResolvedI
   };
 }
 
+/** The files under `public/images` when a production build was made (vite.config.ts). */
+declare const __LOCAL_MEDIA_FILES__: readonly string[];
+
 /**
- * The directory served at `/images/`: `public/images` under the development
- * server, and its copy in the client build in production. Paths are relative
- * to the Frontend directory, which every npm script runs from.
+ * A production build carries its own list of files and never looks for them on
+ * disk: some hosts (Vercel, for one) serve static files from elsewhere, and the
+ * server that renders the pages has none. The development server reads the
+ * directory instead. Its path is relative to the Frontend directory, which every
+ * npm script runs from.
  */
-function localDirectory(): string {
-  return path.resolve(
-    process.env.NODE_ENV === "production" ? "build/client/images" : "public/images",
-  );
-}
+const BUILT_FILES: readonly string[] | null = import.meta.env.PROD ? __LOCAL_MEDIA_FILES__ : null;
 
 let cachedIndex: { index: LocalIndex; expires: number } | undefined;
 
 function localIndex(): LocalIndex {
   const now = Date.now();
   if (cachedIndex === undefined || cachedIndex.expires < now) {
-    cachedIndex = {
-      index: indexLocalMedia(localDirectory()),
-      // Files do not change under a running production server; in development
-      // a short lifetime lets newly added images appear without a restart.
-      expires: process.env.NODE_ENV === "production" ? Number.POSITIVE_INFINITY : now + 2_000,
-    };
+    cachedIndex =
+      BUILT_FILES === null
+        ? // A short lifetime lets newly added images appear without a restart.
+          { index: indexLocalMedia(path.resolve("public/images")), expires: now + 2_000 }
+        : { index: indexFiles(BUILT_FILES), expires: Number.POSITIVE_INFINITY };
   }
   return cachedIndex.index;
 }
